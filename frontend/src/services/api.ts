@@ -107,11 +107,32 @@ function getAutonomousResponse(url: string, method: string = 'get', bodyData?: a
       const found = REAL_MYSQL_SEED.offres.find((o) => o.id === id) || REAL_MYSQL_SEED.offres[0];
       return { data: found };
     }
+    let filtered = [...REAL_MYSQL_SEED.offres];
+    try {
+      const qIndex = url.indexOf('?');
+      if (qIndex !== -1) {
+        const searchParams = new URLSearchParams(url.substring(qIndex));
+        const kw = searchParams.get('keyword')?.toLowerCase();
+        const loc = searchParams.get('localisation')?.toLowerCase();
+        const tc = searchParams.get('typeContrat');
+        const cat = searchParams.get('categorie');
+        if (kw) {
+          filtered = filtered.filter((o) =>
+            o.titre.toLowerCase().includes(kw) ||
+            o.nomEntreprise.toLowerCase().includes(kw) ||
+            (o.competencesRequises || '').toLowerCase().includes(kw)
+          );
+        }
+        if (loc) filtered = filtered.filter((o) => (o.localisation || '').toLowerCase().includes(loc));
+        if (tc) filtered = filtered.filter((o) => o.typeContrat === tc);
+        if (cat) filtered = filtered.filter((o) => (o.categorie || '').toLowerCase() === cat.toLowerCase());
+      }
+    } catch {}
     return {
       data: {
-        content: REAL_MYSQL_SEED.offres,
-        totalElements: REAL_MYSQL_SEED.offres.length,
-        totalPages: 1,
+        content: filtered,
+        totalElements: filtered.length,
+        totalPages: Math.max(1, Math.ceil(filtered.length / 20)),
         size: 20,
         number: 0,
       },

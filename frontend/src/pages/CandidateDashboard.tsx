@@ -1663,11 +1663,19 @@ export const CandidateDashboard: React.FC = () => {
                       ⬇ Télécharger le PDF
                     </a>
                   </div>
-                  <iframe
-                    src={candidat?.cvUrl || ''}
-                    title="Aperçu CV PDF Candidat"
-                    style={{ width: '100%', height: '440px', border: 'none', background: '#fff' }}
-                  />
+                  {candidat?.cvUrl && candidat.cvUrl !== '#' && candidat.cvUrl.includes('pdf') ? (
+                    <iframe
+                      src={candidat.cvUrl}
+                      title="Aperçu CV PDF Candidat"
+                      style={{ width: '100%', height: '440px', border: 'none', background: '#fff' }}
+                    />
+                  ) : (
+                    <div style={{ padding: '30px', textAlign: 'center', background: '#ffffff', color: '#64748b' }}>
+                      <p style={{ margin: 0, fontSize: '14px' }}>
+                        📄 Aucun fichier PDF attaché pour le moment. Cliquez sur <strong>⚡ Générer mon CV PDF officiel</strong> ou téléversez votre CV.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

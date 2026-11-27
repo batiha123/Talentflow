@@ -509,10 +509,15 @@ button,
   }
   .main-header.fixed-header {
     min-height: 65px !important;
+    display: flex !important;
   }
   .main-header .main-box {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: space-between !important;
     padding: 0 12px !important;
     min-height: 65px !important;
+    width: 100% !important;
   }
   .header-span {
     height: 70px !important;
@@ -741,6 +746,12 @@ body.jf-dark-mode .mobile-filters-trigger {
   }
   .filters-column.mobile-hidden {
     display: none !important;
+  }
+  .ls-section .filters-column {
+    order: 0 !important;
+  }
+  .ls-section .content-column {
+    order: 1 !important;
   }
 }
 
