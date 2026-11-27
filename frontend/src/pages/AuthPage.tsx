@@ -194,7 +194,6 @@ export const AuthPage: React.FC = () => {
               style={{
                 background: '#ffffff',
                 borderRadius: '12px',
-                padding: '45px',
                 boxShadow: '0 6px 15px rgba(64, 79, 104, 0.05)',
               }}
             >
@@ -507,13 +506,16 @@ export const AuthPage: React.FC = () => {
                           borderColor: '#fca5a5',
                           color: '#b91c1c',
                           fontWeight: 700,
-                          fontSize: '13px',
+                          fontSize: '12.5px',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          gap: '8px',
+                          gap: '6px',
                           cursor: 'pointer',
-                          padding: '10px',
+                          padding: '10px 12px',
+                          textAlign: 'center',
+                          whiteSpace: 'normal',
+                          lineHeight: 1.3,
                         }}
                       >
                         🛡️ Compte Administrateur (admin@talentflow.io)
@@ -527,13 +529,16 @@ export const AuthPage: React.FC = () => {
                           borderColor: '#86efac',
                           color: '#15803d',
                           fontWeight: 700,
-                          fontSize: '13px',
+                          fontSize: '12.5px',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          gap: '8px',
+                          gap: '6px',
                           cursor: 'pointer',
-                          padding: '10px',
+                          padding: '10px 12px',
+                          textAlign: 'center',
+                          whiteSpace: 'normal',
+                          lineHeight: 1.3,
                         }}
                       >
                         🏢 Compte Entreprise (recrutement@novastudio.io)
@@ -547,13 +552,16 @@ export const AuthPage: React.FC = () => {
                           borderColor: '#93c5fd',
                           color: '#1d4ed8',
                           fontWeight: 700,
-                          fontSize: '13px',
+                          fontSize: '12.5px',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          gap: '8px',
+                          gap: '6px',
                           cursor: 'pointer',
-                          padding: '10px',
+                          padding: '10px 12px',
+                          textAlign: 'center',
+                          whiteSpace: 'normal',
+                          lineHeight: 1.3,
                         }}
                       >
                         👨‍💼 Compte Candidat (marie.dubois@talentflow.io)

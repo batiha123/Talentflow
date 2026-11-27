@@ -1785,7 +1785,7 @@ export const CandidateDashboard: React.FC = () => {
             alignItems: 'center',
             justifyContent: 'center',
             zIndex: 99999,
-            padding: '20px',
+            padding: '10px',
           }}
           onClick={() => {
             if (testResult) {
@@ -1795,15 +1795,16 @@ export const CandidateDashboard: React.FC = () => {
           }}
         >
           <div
+            className="superio-modal-card"
             style={{
               background: '#ffffff',
-              borderRadius: '24px',
+              borderRadius: '20px',
               maxWidth: '780px',
-              width: '100%',
+              width: '95vw',
               maxHeight: '92vh',
               overflowY: 'auto',
               boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.4)',
-              padding: '32px',
+              padding: '24px 18px',
               position: 'relative',
               border: '1px solid #e2e8f0',
             }}

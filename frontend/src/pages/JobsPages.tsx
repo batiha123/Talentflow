@@ -33,7 +33,10 @@ export const JobsCatalogPage: React.FC = () => {
   const [salaireMin, setSalaireMin] = useState(searchParams.get('salaireMin') || '');
   const [sortBy, setSortBy] = useState<'recent' | 'salary' | 'popular'>('recent');
   const [currentPage, setCurrentPage] = useState(1);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const pageSize = 6;
+
+  const activeFiltersCount = [keyword, localisation, typeContrat, categorie, modeTravail, salaireMin].filter(Boolean).length;
 
   const fetchOffres = async () => {
     setLoading(true);
@@ -192,8 +195,25 @@ export const JobsCatalogPage: React.FC = () => {
       <section className="ls-section">
         <div className="auto-container">
           <div className="row">
+            {/* Mobile Filters Accordion Button */}
+            <div className="col-12" style={{ padding: '0 15px' }}>
+              <button
+                type="button"
+                className="mobile-filters-trigger"
+                onClick={() => setMobileFiltersOpen(!mobileFiltersOpen)}
+              >
+                <span>
+                  <i className="la la-filter" style={{ marginRight: '8px', fontSize: '18px', color: '#4f46e5' }}></i>
+                  Filtres de recherche {activeFiltersCount > 0 ? `(${activeFiltersCount} actif${activeFiltersCount > 1 ? 's' : ''})` : ''}
+                </span>
+                <span style={{ fontSize: '12px', color: '#4f46e5', fontWeight: 600 }}>
+                  {mobileFiltersOpen ? 'Masquer ▲' : 'Afficher ▼'}
+                </span>
+              </button>
+            </div>
+
             {/* Filters Column */}
-            <div className="filters-column col-lg-4 col-md-12 col-sm-12">
+            <div className={`filters-column col-lg-4 col-md-12 col-sm-12 ${!mobileFiltersOpen ? 'mobile-hidden' : ''}`}>
               <div className="inner-column">
                 <form onSubmit={handleSearchSubmit} className="filters-outer">
                   {/* Search by Keywords */}
@@ -918,7 +938,7 @@ export const JobDetailPage: React.FC = () => {
       {/* Modal de Candidature */}
       {showApplyModal && (
         <div className="superio-modal-backdrop">
-          <div className="superio-modal-card" style={{ maxWidth: '580px' }}>
+          <div className="superio-modal-card" style={{ maxWidth: '580px', width: '95vw', margin: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '10px' }}>
               <h4 style={{ margin: 0, fontWeight: 600 }}>Postuler : {offre.titre}</h4>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

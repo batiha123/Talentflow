@@ -414,8 +414,8 @@ export const VisioconferenceModal: React.FC<VisioconferenceModalProps> = ({
       ) : (
         /* Simulateur d'Entretien IA Interactif */
         <>
-          <div style={{ flex: 1, display: 'flex', overflow: 'hidden', padding: '16px', gap: '16px' }}>
-            <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', height: '100%' }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', padding: '12px', gap: '12px' }}>
+            <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px', height: '100%', overflowY: 'auto' }}>
               {/* Tile 1: Recruteur */}
               <div
                 style={{

@@ -156,7 +156,7 @@ export const UniversalProfileModal: React.FC<{
       <div
         className="superio-modal-card"
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: '640px', maxHeight: '90vh', overflowY: 'auto' }}
+        style={{ width: '95vw', maxWidth: '640px', maxHeight: '90vh', overflowY: 'auto' }}
       >
         <div
           style={{
@@ -256,7 +256,7 @@ export const UniversalProfileModal: React.FC<{
             <div style={{ fontSize: '11px', color: '#64748b', marginBottom: '6px', fontWeight: 600 }}>
               Choisir un avatar en 1 clic :
             </div>
-            <div style={{ display: 'flex', gap: '6px' }}>
+            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
               {AVATAR_PRESETS.map((av, idx) => (
                 <button
                   key={av}
@@ -492,7 +492,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
               <div className="logo" style={{ display: 'flex', alignItems: 'center' }}>
                 <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', textDecoration: 'none' }}>
                   <img src="/images/logo.svg" alt="TalentFlow" style={{ height: '36px', width: 'auto' }} />
-                  <span style={{ fontWeight: 800, fontSize: '22px', color: darkMode ? '#ffffff' : '#1e293b', letterSpacing: '-0.5px' }}>
+                  <span className="brand-title" style={{ fontWeight: 800, fontSize: '22px', color: darkMode ? '#ffffff' : '#1e293b', letterSpacing: '-0.5px' }}>
                     TalentFlow
                   </span>
                 </Link>
@@ -681,23 +681,33 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
         {/* Mobile Dropdown Menu Drawer */}
         {mobileMenuOpen && (
-          <div
-            className="mobile-dropdown-drawer"
-            style={{
-              position: 'absolute',
-              top: '75px',
-              left: 0,
-              width: '100%',
-              background: darkMode ? '#0f172a' : '#ffffff',
-              boxShadow: '0 15px 30px rgba(0,0,0,0.12)',
-              borderBottom: '2px solid #e2e8f0',
-              padding: '20px 24px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-              zIndex: 1000,
-            }}
-          >
+          <>
+            <div
+              style={{
+                position: 'fixed',
+                inset: 0,
+                background: 'rgba(15, 23, 42, 0.5)',
+                zIndex: 999,
+              }}
+              onClick={() => setMobileMenuOpen(false)}
+            />
+            <div
+              className="mobile-dropdown-drawer"
+              style={{
+                position: 'absolute',
+                top: '75px',
+                left: 0,
+                width: '100%',
+                background: darkMode ? '#0f172a' : '#ffffff',
+                boxShadow: '0 15px 30px rgba(0,0,0,0.12)',
+                borderBottom: '2px solid #e2e8f0',
+                padding: '20px 24px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+                zIndex: 1000,
+              }}
+            >
             <Link
               to="/"
               style={{ fontSize: '17px', fontWeight: 600, color: darkMode ? '#f8fafc' : '#1e293b', textDecoration: 'none' }}
@@ -762,7 +772,8 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
               </div>
             )}
           </div>
-        )}
+        </>
+      )}
       </header>
       <span className="header-span" style={{ display: 'block', height: '85px' }}></span>
 
@@ -1041,7 +1052,7 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
   }
 
   return (
-    <div className={`page-wrapper dashboard jf-page-enter ${sidebarOpen ? 'active-user-sidebar' : ''}`}>
+    <div className={`page-wrapper dashboard jf-page-enter ${sidebarOpen ? 'user-sidebar-active active-user-sidebar' : ''}`}>
       {/* Main Header (Exact Superio Dashboard Header + Role Switcher + Theme Toggle) */}
       <header className="main-header header-shaddow fixed-header">
         <div className="container-fluid">
@@ -1326,7 +1337,7 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
               <button
                 type="button"
                 onClick={() => setShowEditProfileModal(true)}
-                className="theme-btn btn-style-three"
+                className="desktop-nav-only theme-btn btn-style-three"
                 style={{ marginLeft: '8px', padding: '10px 14px', border: 'none', cursor: 'pointer' }}
               >
                 <i className="la la-user-edit" style={{ marginRight: '5px' }}></i>
@@ -1339,16 +1350,46 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
                   toast.info(lang === 'ar' ? 'تم تسجيل الخروج بنجاح.' : 'Vous avez été déconnecté.');
                   navigate('/auth?mode=login');
                 }}
-                className="theme-btn btn-style-three"
+                className="desktop-nav-only theme-btn btn-style-three"
                 style={{ marginLeft: '8px', padding: '10px 16px', border: 'none', cursor: 'pointer' }}
               >
                 <i className="la la-sign-out" style={{ marginRight: '5px' }}></i>
                 {lang === 'ar' ? 'خروج' : 'Déconnexion'}
               </button>
+
+              {/* Mobile Sidebar Hamburger Toggle */}
+              <button
+                type="button"
+                className="mobile-hamburger-btn"
+                onClick={() => setSidebarOpen((prev) => !prev)}
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: '10px',
+                  border: '1px solid #cbd5e1',
+                  background: darkMode ? '#1e293b' : '#ffffff',
+                  color: darkMode ? '#ffffff' : '#1e293b',
+                  display: 'none',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: 'pointer',
+                  fontSize: '20px',
+                }}
+                aria-label="Ouvrir le menu du tableau de bord"
+              >
+                <i className={sidebarOpen ? 'la la-times' : 'la la-bars'}></i>
+              </button>
             </div>
           </div>
         </div>
       </header>
+
+      {sidebarOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
 
       <UniversalProfileModal
         open={showEditProfileModal}
@@ -1357,6 +1398,41 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
 
       {/* User Sidebar (Exact Superio `.user-sidebar`) */}
       <div className="user-sidebar">
+        <div
+          className="mobile-only-flex"
+          style={{
+            display: 'none',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            padding: '16px 20px',
+            borderBottom: '1px solid rgba(226, 232, 240, 0.8)',
+            background: darkMode ? '#0f172a' : '#f8fafc',
+          }}
+        >
+          <span style={{ fontWeight: 700, fontSize: '15px', color: darkMode ? '#f8fafc' : '#0f172a' }}>
+            🧭 {roleLabel || 'Tableau de bord'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            style={{
+              background: darkMode ? '#1e293b' : '#e2e8f0',
+              border: 'none',
+              borderRadius: '50%',
+              width: '32px',
+              height: '32px',
+              cursor: 'pointer',
+              fontSize: '14px',
+              color: darkMode ? '#fff' : '#000',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+            aria-label="Fermer le menu"
+          >
+            ✕
+          </button>
+        </div>
         <div className="sidebar-inner">
           <ul className="navigation">
             {tabs.map((tab) => {

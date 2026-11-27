@@ -1981,7 +1981,7 @@ export const CompanyDashboard: React.FC = () => {
       {/* Modal: Create/Edit Offer */}
       {showOfferModal && (
         <div className="superio-modal-backdrop">
-          <div className="superio-modal-card">
+          <div className="superio-modal-card" style={{ width: '95vw', maxWidth: '750px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div
               style={{
                 display: 'flex',
@@ -2161,7 +2161,7 @@ export const CompanyDashboard: React.FC = () => {
       {/* Modal: Schedule Interview */}
       {scheduleTarget && (
         <div className="superio-modal-backdrop">
-          <div className="superio-modal-card" style={{ maxWidth: '550px' }}>
+          <div className="superio-modal-card" style={{ width: '95vw', maxWidth: '550px', maxHeight: '90vh', overflowY: 'auto' }}>
             <h4 style={{ marginBottom: '5px', fontWeight: 600 }}>Planifier un entretien</h4>
             <p style={{ fontSize: '14px', color: '#696969', marginBottom: '20px' }}>
               Candidat : <strong>{scheduleTarget.candidatNom}</strong> ({scheduleTarget.offreTitre})
@@ -2229,7 +2229,7 @@ export const CompanyDashboard: React.FC = () => {
       {/* Modal: Candidate Profile Visualization */}
       {selectedCandidateProfile && (
         <div className="superio-modal-backdrop" onClick={() => setSelectedCandidateProfile(null)}>
-          <div className="superio-modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '640px' }}>
+          <div className="superio-modal-card" onClick={(e) => e.stopPropagation()} style={{ width: '95vw', maxWidth: '640px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <div>
                 <h4 style={{ margin: 0, fontWeight: 700 }}>{selectedCandidateProfile.candidatNom}</h4>

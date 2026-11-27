@@ -77,9 +77,10 @@ export const Hero3DCanvas: React.FC = () => {
       const cosX = Math.cos(angleX);
       const sinX = Math.sin(angleX);
 
-      const centerX = width * 0.65;
-      const centerY = height * 0.48;
-      const fov = 520;
+      const isMobile = width < 768;
+      const centerX = isMobile ? width * 0.5 : width * 0.65;
+      const centerY = isMobile ? height * 0.35 : height * 0.48;
+      const fov = isMobile ? 420 : 520;
 
       // Ambient 3D Core Glow
       const grad = ctx.createRadialGradient(
@@ -88,10 +89,10 @@ export const Hero3DCanvas: React.FC = () => {
         10,
         centerX,
         centerY,
-        sphereRadius * 1.35
+        sphereRadius * (isMobile ? 1.1 : 1.35)
       );
-      grad.addColorStop(0, 'rgba(56, 189, 248, 0.22)');
-      grad.addColorStop(0.45, 'rgba(99, 102, 241, 0.12)');
+      grad.addColorStop(0, isMobile ? 'rgba(56, 189, 248, 0.12)' : 'rgba(56, 189, 248, 0.22)');
+      grad.addColorStop(0.45, isMobile ? 'rgba(99, 102, 241, 0.08)' : 'rgba(99, 102, 241, 0.12)');
       grad.addColorStop(1, 'rgba(15, 23, 42, 0)');
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, width, height);
