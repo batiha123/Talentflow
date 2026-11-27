@@ -190,13 +190,13 @@ body.jf-dark-mode .default-table tbody td {
   transition: all 0.3s ease;
 }
 
-@media only screen and (max-width: 1100px) {
-  .main-header .nav-outer .main-menu {
-    display: flex !important;
+@media only screen and (max-width: 991px) {
+  .desktop-nav-only,
+  .outer-box .desktop-nav-only {
+    display: none !important;
   }
-  .main-header .nav-outer .main-menu .navigation {
+  .mobile-hamburger-btn {
     display: flex !important;
-    gap: 12px !important;
   }
 }
 

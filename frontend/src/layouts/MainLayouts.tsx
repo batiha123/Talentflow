@@ -433,7 +433,12 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
   const navigate = useNavigate();
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('jf_theme') === 'dark');
   const [showEditProfileModal, setShowEditProfileModal] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [, setAvatarTick] = useState(0);
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [location.pathname]);
 
   useEffect(() => {
     const handler = () => setAvatarTick((t) => t + 1);
@@ -479,19 +484,22 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
 
   return (
     <div className="page-wrapper jf-page-enter">
-      {/* Main Header (Exact Superio Template Structure + 3D Glass Controls) */}
-      <header className="main-header fixed-header">
-        <div className="main-box">
-          <div className="nav-outer">
+      {/* Main Header (Superio Structure + Responsive Mobile Navigation) */}
+      <header className="main-header fixed-header" style={{ minHeight: '75px', display: 'flex', alignItems: 'center' }}>
+        <div className="main-box" style={{ width: '100%', maxWidth: '1440px', margin: '0 auto', padding: '0 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+          <div className="nav-outer" style={{ display: 'flex', alignItems: 'center', gap: '25px' }}>
             <div className="logo-box">
-              <div className="logo">
-                <Link to="/">
-                  <img src="/images/logo.svg" alt="JobFlow Superio" title="JobFlow Superio" />
+              <div className="logo" style={{ display: 'flex', alignItems: 'center' }}>
+                <Link to="/" style={{ display: 'flex', alignItems: 'center', gap: '10px', textDecoration: 'none' }}>
+                  <img src="/images/logo.svg" alt="TalentFlow" style={{ height: '36px', width: 'auto' }} />
+                  <span style={{ fontWeight: 800, fontSize: '22px', color: darkMode ? '#ffffff' : '#1e293b', letterSpacing: '-0.5px' }}>
+                    TalentFlow
+                  </span>
                 </Link>
               </div>
             </div>
 
-            <nav className="nav main-menu">
+            <nav className="nav main-menu desktop-nav-only">
               <ul className="navigation" id="navbar">
                 <li className={location.pathname === '/' ? 'current' : ''}>
                   <Link to="/">{t('navHome')}</Link>
@@ -517,7 +525,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
             </nav>
           </div>
 
-          <div className="outer-box" style={{ gap: '10px' }}>
+          <div className="outer-box" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             {/* Language Switcher Button (FR | AR) */}
             <button
               type="button"
@@ -572,7 +580,6 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                 justifyContent: 'center',
                 cursor: 'pointer',
                 fontSize: '18px',
-                marginRight: '6px',
               }}
             >
               <i className={darkMode ? 'la la-sun' : 'la la-moon'}></i>
@@ -583,14 +590,14 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
               <a
                 href="/entreprise"
                 onClick={(e) => handleProtectedLink(e, 'ENTREPRISE', '/entreprise')}
-                className="theme-btn btn-style-one"
+                className="theme-btn btn-style-one desktop-nav-only"
                 style={{ padding: '8px 18px', fontSize: '13px' }}
               >
                 ➕ {lang === 'ar' ? 'نشر عرض عمل' : 'Publier une offre'}
               </a>
             )}
 
-            <div className="btn-box" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <div className="btn-box desktop-nav-only" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               {user ? (
                 <>
                   <button
@@ -646,8 +653,116 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                 </>
               )}
             </div>
+
+            {/* Mobile Hamburger Button */}
+            <button
+              type="button"
+              className="mobile-hamburger-btn"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                background: darkMode ? '#1e293b' : '#ffffff',
+                color: darkMode ? '#ffffff' : '#1e293b',
+                display: 'none',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+                fontSize: '22px',
+              }}
+              aria-label="Toggle Navigation"
+            >
+              <i className={mobileMenuOpen ? 'la la-times' : 'la la-bars'}></i>
+            </button>
           </div>
         </div>
+
+        {/* Mobile Dropdown Menu Drawer */}
+        {mobileMenuOpen && (
+          <div
+            className="mobile-dropdown-drawer"
+            style={{
+              position: 'absolute',
+              top: '75px',
+              left: 0,
+              width: '100%',
+              background: darkMode ? '#0f172a' : '#ffffff',
+              boxShadow: '0 15px 30px rgba(0,0,0,0.12)',
+              borderBottom: '2px solid #e2e8f0',
+              padding: '20px 24px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px',
+              zIndex: 1000,
+            }}
+          >
+            <Link
+              to="/"
+              style={{ fontSize: '17px', fontWeight: 600, color: darkMode ? '#f8fafc' : '#1e293b', textDecoration: 'none' }}
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              🏠 {t('navHome')}
+            </Link>
+            <Link
+              to="/offres"
+              style={{ fontSize: '17px', fontWeight: 600, color: darkMode ? '#f8fafc' : '#1e293b', textDecoration: 'none' }}
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              💼 {t('navJobs')}
+            </Link>
+            <Link
+              to="/entreprises"
+              style={{ fontSize: '17px', fontWeight: 600, color: darkMode ? '#f8fafc' : '#1e293b', textDecoration: 'none' }}
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              🏢 {t('navCompanies')}
+            </Link>
+            {user ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '10px', borderTop: '1px solid #e2e8f0' }}>
+                <Link
+                  to={dashboardPath}
+                  style={{ fontSize: '16px', fontWeight: 700, color: '#2563eb', textDecoration: 'none' }}
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  👤 {user.role === 'ADMIN' ? 'Administration' : user.role === 'ENTREPRISE' ? 'Espace Recruteur' : 'Mon Espace Candidat'}
+                </Link>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await logout();
+                    setMobileMenuOpen(false);
+                    navigate('/');
+                  }}
+                  className="theme-btn btn-style-three"
+                  style={{ width: '100%', textAlign: 'center', padding: '10px' }}
+                >
+                  {t('navLogout')}
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', gap: '10px', paddingTop: '10px', borderTop: '1px solid #e2e8f0' }}>
+                <Link
+                  to="/auth?mode=login"
+                  className="theme-btn btn-style-three"
+                  style={{ flex: 1, textAlign: 'center', padding: '10px' }}
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  {t('navLogin')}
+                </Link>
+                <Link
+                  to="/auth?mode=register"
+                  className="theme-btn btn-style-one"
+                  style={{ flex: 1, textAlign: 'center', padding: '10px' }}
+                  onClick={() => setMobileMenuOpen(false)}
+                >
+                  {t('navRegister')}
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
       </header>
       <span className="header-span" style={{ display: 'block', height: '85px' }}></span>
 
