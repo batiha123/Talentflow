@@ -802,7 +802,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                         <ul className="list">
                           <li>
                             <a
-                              href="http://localhost:8081/swagger-ui.html"
+                              href="https://talentflow-backend-5q32.onrender.com/swagger-ui.html"
                               target="_blank"
                               rel="noreferrer"
                             >

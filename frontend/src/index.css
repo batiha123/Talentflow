@@ -182,12 +182,22 @@ body.jf-dark-mode .default-table tbody td {
   left: 0;
   width: 100%;
   z-index: 999;
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.95);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-bottom: 1px solid rgba(226, 232, 240, 0.8);
   box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.06);
   transition: all 0.3s ease;
+}
+
+@media only screen and (max-width: 1100px) {
+  .main-header .nav-outer .main-menu {
+    display: flex !important;
+  }
+  .main-header .nav-outer .main-menu .navigation {
+    display: flex !important;
+    gap: 12px !important;
+  }
 }
 
 .user-sidebar {

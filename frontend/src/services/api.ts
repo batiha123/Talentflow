@@ -17,13 +17,22 @@ export const getStoredAuthToken = (): string | null => {
   return localStorage.getItem(TOKEN_STORAGE_KEY);
 };
 
+const getDefaultBaseUrl = (): string => {
+  if (typeof window !== 'undefined' && !window.location.hostname.includes('localhost') && !window.location.hostname.includes('127.0.0.1')) {
+    return import.meta.env.VITE_API_BASE_URL && !import.meta.env.VITE_API_BASE_URL.includes('localhost')
+      ? import.meta.env.VITE_API_BASE_URL
+      : 'https://talentflow-backend-5q32.onrender.com';
+  }
+  return import.meta.env.VITE_API_BASE_URL || 'https://talentflow-backend-5q32.onrender.com';
+};
+
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'https://talentflow-api-gomri.loca.lt',
+  baseURL: getDefaultBaseUrl(),
   headers: {
     'Content-Type': 'application/json',
     'Bypass-Tunnel-Reminder': 'true',
   },
-  timeout: 8000,
+  timeout: 10000,
 });
 
 api.interceptors.request.use(async (config) => {
