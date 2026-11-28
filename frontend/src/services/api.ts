@@ -364,21 +364,40 @@ function getAutonomousResponse(url: string, method: string = 'get', bodyData?: a
 
   // 5. Applications (Candidatures)
   if (normUrl.includes('/api/candidatures/me') || normUrl.includes('/api/candidatures/entreprise')) {
-    return { data: REAL_MYSQL_SEED.candidaturesDemo };
+    // Only demo accounts get seed data — real registered users start with empty list
+    const token = getStoredAuthToken() || '';
+    const isDemoAccount =
+      token.includes('marie.dubois') ||
+      token.includes('uid-candidat-1') ||
+      token.includes('recrutement@novastudio') ||
+      token.includes('uid-entreprise-1');
+    return { data: isDemoAccount ? REAL_MYSQL_SEED.candidaturesDemo : [] };
   }
 
   // 6. Interviews (Entretiens)
   if (normUrl.includes('/api/entretiens/me')) {
-    return { data: REAL_MYSQL_SEED.entretiensDemo };
+    const token = getStoredAuthToken() || '';
+    const isDemoAccount =
+      token.includes('marie.dubois') ||
+      token.includes('uid-candidat-1') ||
+      token.includes('recrutement@novastudio') ||
+      token.includes('uid-entreprise-1');
+    return { data: isDemoAccount ? REAL_MYSQL_SEED.entretiensDemo : [] };
   }
 
   // 7. Wishlist / Favorites & Searches
   if (normUrl.includes('/api/favoris')) {
+    const token = getStoredAuthToken() || '';
+    const isDemoAccount =
+      token.includes('marie.dubois') ||
+      token.includes('uid-candidat-1');
     return {
-      data: [
-        { id: 1, candidatId: 1, dateAjout: '2026-11-10', offre: REAL_MYSQL_SEED.offres[0] },
-        { id: 2, candidatId: 1, dateAjout: '2026-11-12', offre: REAL_MYSQL_SEED.offres[1] },
-      ],
+      data: isDemoAccount
+        ? [
+            { id: 1, candidatId: 1, dateAjout: '2026-11-10', offre: REAL_MYSQL_SEED.offres[0] },
+            { id: 2, candidatId: 1, dateAjout: '2026-11-12', offre: REAL_MYSQL_SEED.offres[1] },
+          ]
+        : [],
     };
   }
 
