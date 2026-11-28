@@ -68,9 +68,14 @@ export const formatProfessionalErrorMessage = (err: any, fallbackMessage?: strin
       break;
   }
 
-  // Erreur réseau ou serveur éteint
-  if (err?.code === 'ERR_NETWORK' || String(err?.message || '').includes('Network Error')) {
-    return 'Connexion au serveur en cours... Veuillez vérifier que le service JobFlow est bien actif.';
+  // Erreur réseau ou serveur éteint (Render cold start)
+  if (
+    err?.code === 'ERR_NETWORK' ||
+    err?.code === 'ECONNABORTED' ||
+    String(err?.message || '').includes('Network Error') ||
+    String(err?.message || '').includes('timeout')
+  ) {
+    return '⏳ Le serveur se réveille. Patientez 30 secondes puis réessayez.';
   }
 
   const rawMsg = String(err?.message || '');
