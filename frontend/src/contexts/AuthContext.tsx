@@ -178,6 +178,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // Local / Hybrid authentication against Spring Boot MySQL database by email
+      // Build a dev-token with the email — the backend finds the user by email in MySQL
       let token = `dev-token:uid-${normalized.replace(/[^a-z0-9]/g, '-')}:${normalized}:${normalized.split('@')[0]}`;
 
       if (normalized === 'marie.dubois@talentflow.io') {
@@ -186,25 +187,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token = `dev-token:uid-entreprise-1:recrutement@novastudio.io:Sophie Mercier`;
       } else if (normalized === 'admin@talentflow.io') {
         token = `dev-token:uid-admin-1:admin@talentflow.io:Alexandre Moreau`;
-      } else {
-        // Check if this user registered offline
-        try {
-          const currentUserRaw = localStorage.getItem('talentflow_current_user');
-          if (currentUserRaw) {
-            const record = JSON.parse(currentUserRaw);
-            if (record?.user?.email === normalized) {
-              token = `dev-token:uid-${record.user.id}:${normalized}:${record.user.nom}`;
-            } else {
-              // No matching offline user found
-              throw new Error("Aucun compte trouvé avec cette adresse e-mail. Veuillez d'abord créer un compte via l'onglet « S'inscrire ».");
-            }
-          } else {
-            throw new Error("Aucun compte trouvé avec cette adresse e-mail. Veuillez d'abord créer un compte via l'onglet « S'inscrire ».");
-          }
-        } catch (lookupErr: any) {
-          if (lookupErr.message?.includes('Aucun compte')) throw lookupErr;
-        }
       }
+      // For any other account: token already built above with their email embedded.
+      // Backend's FirebaseAuthenticationFilter will find the user by email in MySQL.
 
       setStoredAuthToken(token);
       // Always require real backend for login — data must come from MySQL
