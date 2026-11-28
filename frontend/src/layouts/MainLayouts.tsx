@@ -670,6 +670,8 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                 fontSize: '22px',
               }}
               aria-label="Toggle Navigation"
+              aria-expanded={mobileMenuOpen}
+              aria-controls="public-mobile-navigation"
             >
               <i className={mobileMenuOpen ? 'la la-times' : 'la la-bars'}></i>
             </button>
@@ -690,10 +692,13 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
             />
             <div
               className="mobile-dropdown-drawer"
+              id="public-mobile-navigation"
               style={{
                 position: 'absolute',
-                top: '75px',
+                top: '100%',
                 left: 0,
+                maxHeight: 'calc(100dvh - 65px)',
+                overflowY: 'auto',
                 width: '100%',
                 background: darkMode ? '#0f172a' : '#ffffff',
                 boxShadow: '0 15px 30px rgba(0,0,0,0.12)',
@@ -735,6 +740,25 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                 >
                   👤 {user.role === 'ADMIN' ? 'Administration' : user.role === 'ENTREPRISE' ? 'Espace Recruteur' : 'Mon Espace Candidat'}
                 </Link>
+                {user.role === 'ENTREPRISE' && (
+                  <Link
+                    to="/entreprise"
+                    className="theme-btn btn-style-one"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    {lang === 'ar' ? 'نشر عرض عمل' : 'Publier une offre'}
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  className="theme-btn btn-style-three"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setShowEditProfileModal(true);
+                  }}
+                >
+                  {t('navProfile')}
+                </button>
                 <button
                   type="button"
                   onClick={async () => {

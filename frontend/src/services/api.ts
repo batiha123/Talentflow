@@ -2,6 +2,12 @@ import axios from 'axios';
 import { auth, isFirebaseConfigured } from '../firebase/config';
 import { REAL_MYSQL_SEED } from './standaloneData';
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    requireLiveResponse?: boolean;
+  }
+}
+
 const TOKEN_STORAGE_KEY = 'talentflow_auth_token';
 const PROFILE_STORAGE_KEY = 'talentflow_candidat_profile';
 
@@ -347,6 +353,9 @@ api.interceptors.response.use(
   (response) => {
     // If Surge returned 200 with index.html / 200.html instead of real JSON:
     if (isHtmlPage(response.data)) {
+      if (response.config.requireLiveResponse) {
+        throw new Error('Le serveur a renvoyé une réponse inattendue. Veuillez réessayer.');
+      }
       const url = response.config?.url || '';
       const method = response.config?.method || 'get';
       return Promise.resolve(getAutonomousResponse(url, method, response.config?.data, response.config?.params));
@@ -359,11 +368,13 @@ api.interceptors.response.use(
 
     // Offline / backend closed fallback:
     if (
-      error?.code === 'ERR_NETWORK' ||
-      error?.code === 'ECONNABORTED' ||
-      !error?.response ||
-      error?.response?.status === 404 ||
-      error?.response?.status >= 500
+      !error?.config?.requireLiveResponse && (
+        error?.code === 'ERR_NETWORK' ||
+        error?.code === 'ECONNABORTED' ||
+        !error?.response ||
+        error?.response?.status === 404 ||
+        error?.response?.status >= 500
+      )
     ) {
       return Promise.resolve(getAutonomousResponse(url, method, error?.config?.data, error?.config?.params));
     }
@@ -377,7 +388,9 @@ api.interceptors.response.use(
         : 'Votre demande n’a pas pu aboutir. Veuillez vérifier vos informations et réessayer.';
 
     if (!serverMessage) {
-      if (status === 400) {
+      if (!status || status >= 500) {
+        cleanMessage = 'Le serveur est indisponible. Veuillez réessayer dans quelques instants.';
+      } else if (status === 400) {
         cleanMessage = 'Certaines informations saisies sont invalides ou incomplètes.';
       } else if (status === 401) {
         cleanMessage = 'Veuillez vous connecter à votre compte pour effectuer cette action.';

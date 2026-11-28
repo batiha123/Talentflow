@@ -63,32 +63,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [entreprise, setEntreprise] = useState<Entreprise | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const fetchBackendUser = async (): Promise<Utilisateur> => {
-    const res = await api.get('/api/users/me');
-    setUser(res.data.user);
+  const requireUser = (data: { user?: Utilisateur } | null | undefined): Utilisateur => {
+    const profile = data?.user;
+    if (!profile || !['CANDIDAT', 'ENTREPRISE', 'ADMIN'].includes(profile.role)) {
+      throw new Error('Le serveur n’a pas confirmé votre profil. Veuillez réessayer.');
+    }
+    return profile;
+  };
+
+  const fetchBackendUser = async (requireLiveResponse = true): Promise<Utilisateur> => {
+    const res = await api.get('/api/users/me', { requireLiveResponse });
+    const profile = requireUser(res.data);
+    setUser(profile);
     setCandidat(res.data.candidat || null);
     setEntreprise(res.data.entreprise || null);
-    return res.data.user;
+    return profile;
   };
 
   useEffect(() => {
     let mounted = true;
 
     const initAuth = async () => {
-      let existingToken = getStoredAuthToken();
-      if (!existingToken && typeof window !== 'undefined') {
-        const path = window.location.pathname.toLowerCase();
-        if (path.includes('admin')) {
-          existingToken = 'dev-token:uid-admin-1:admin@talentflow.io:Alexandre Moreau';
-          setStoredAuthToken(existingToken);
-        } else if (path.includes('entreprise')) {
-          existingToken = 'dev-token:uid-entreprise-1:recrutement@novastudio.io:Sophie Mercier';
-          setStoredAuthToken(existingToken);
-        } else if (path.includes('candidat')) {
-          existingToken = 'dev-token:uid-candidat-1:marie.dubois@talentflow.io:Marie Dubois';
-          setStoredAuthToken(existingToken);
-        }
-      }
+      const existingToken = getStoredAuthToken();
 
       if (existingToken) {
         try {
@@ -128,20 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // User may be in the middle of registration sync
           }
         } else {
-          let currentDev = getStoredAuthToken();
-          if (!currentDev && typeof window !== 'undefined') {
-            const path = window.location.pathname.toLowerCase();
-            if (path.includes('admin')) {
-              currentDev = 'dev-token:uid-admin-1:admin@talentflow.io:Alexandre Moreau';
-              setStoredAuthToken(currentDev);
-            } else if (path.includes('entreprise')) {
-              currentDev = 'dev-token:uid-entreprise-1:recrutement@novastudio.io:Sophie Mercier';
-              setStoredAuthToken(currentDev);
-            } else if (path.includes('candidat')) {
-              currentDev = 'dev-token:uid-candidat-1:marie.dubois@talentflow.io:Marie Dubois';
-              setStoredAuthToken(currentDev);
-            }
-          }
+          const currentDev = getStoredAuthToken();
           if (currentDev && currentDev.startsWith('dev-token:')) {
             try {
               await fetchBackendUser();
@@ -248,18 +231,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         titreProfil: payload.titreProfil,
         logoUrl: payload.logoUrl,
         photoUrl: payload.photoUrl,
-      });
+      }, { requireLiveResponse: true });
 
-      setUser(res.data.user);
+      const profile = requireUser(res.data);
+      setUser(profile);
       setCandidat(res.data.candidat || null);
       setEntreprise(res.data.entreprise || null);
 
-      if (payload.photoUrl && res.data.user?.id) {
-        localStorage.setItem(`jf_user_avatar_${res.data.user.id}`, payload.photoUrl);
+      if (payload.photoUrl && profile.id) {
+        localStorage.setItem(`jf_user_avatar_${profile.id}`, payload.photoUrl);
         localStorage.setItem('jf_candidate_avatar', payload.photoUrl);
         window.dispatchEvent(new Event('jf-avatar-updated'));
       }
-      return res.data.user;
+      return profile;
     } catch (err) {
       setStoredAuthToken(null);
       throw err;
@@ -271,7 +255,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const token = `dev-token:${demo.uid}:${demo.email}:${demo.name}`;
     setStoredAuthToken(token);
     try {
-      return await fetchBackendUser();
+      return await fetchBackendUser(false);
     } catch {
       const fallbackUser: Utilisateur = {
         id: role === 'ADMIN' ? 99 : role === 'ENTREPRISE' ? 5 : 1,

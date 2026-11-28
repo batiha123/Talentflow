@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   PieChart,
   Pie,
@@ -28,7 +28,6 @@ import { useLanguage } from '../contexts/LanguageContext';
 export const AdminDashboard: React.FC = () => {
   const { user, loading, refreshProfile } = useAuth();
   const { lang } = useLanguage();
-  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window !== 'undefined' && window.location.hash) {
       const h = window.location.hash.replace('#', '').toLowerCase();
@@ -124,10 +123,7 @@ export const AdminDashboard: React.FC = () => {
 
   useEffect(() => {
     if (loading) return;
-    if (!user || user.role !== 'ADMIN') {
-      loginAsDemoRole('ADMIN').catch(() => {});
-      return;
-    }
+    if (user?.role !== 'ADMIN') return;
     loadAdminData();
   }, [loading, user?.id, user?.role]);
 
@@ -294,6 +290,10 @@ export const AdminDashboard: React.FC = () => {
     { name: 'Suspendues', value: suspendedOffersCount, color: '#f59e0b' },
     { name: 'Clôturées', value: closedOffersCount, color: '#64748b' },
   ];
+
+  if (!loading && user?.role !== 'ADMIN') {
+    return <Navigate to="/auth" replace />;
+  }
 
   if (loading || !user) {
     return (

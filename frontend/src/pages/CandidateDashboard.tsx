@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   professionalToast as toast,
   confirmProfessionalAction,
@@ -29,7 +29,6 @@ const CANDIDATE_AVATARS = [
 export const CandidateDashboard: React.FC = () => {
   const { user, candidat, loading, refreshProfile } = useAuth();
   const { lang } = useLanguage();
-  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window !== 'undefined' && window.location.hash) {
       const h = window.location.hash.replace('#', '').toLowerCase();
@@ -300,10 +299,7 @@ export const CandidateDashboard: React.FC = () => {
 
   useEffect(() => {
     if (loading) return;
-    if (!user || user.role !== 'CANDIDAT') {
-      loginAsDemoRole('CANDIDAT').catch(() => {});
-      return;
-    }
+    if (user?.role !== 'CANDIDAT') return;
     loadCandidateData();
   }, [loading, user?.id, user?.role]);
 
@@ -479,6 +475,10 @@ export const CandidateDashboard: React.FC = () => {
     appStatusFilter === 'ALL'
       ? candidatures
       : candidatures.filter((c) => c.statut === appStatusFilter);
+
+  if (!loading && user?.role !== 'CANDIDAT') {
+    return <Navigate to="/auth" replace />;
+  }
 
   if (loading || !user) {
     return (

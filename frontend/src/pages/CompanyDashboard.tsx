@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import {
   BarChart,
@@ -27,7 +27,6 @@ import { VisioconferenceModal } from '../components/VisioconferenceModal';
 export const CompanyDashboard: React.FC = () => {
   const { user, entreprise, loading, refreshProfile } = useAuth();
   const { lang } = useLanguage();
-  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState(() => {
     if (typeof window !== 'undefined' && window.location.hash) {
       const h = window.location.hash.replace('#', '').toLowerCase();
@@ -472,10 +471,7 @@ export const CompanyDashboard: React.FC = () => {
 
   useEffect(() => {
     if (loading) return;
-    if (!user || user.role !== 'ENTREPRISE') {
-      loginAsDemoRole('ENTREPRISE').catch(() => {});
-      return;
-    }
+    if (user?.role !== 'ENTREPRISE') return;
     loadCompanyData();
   }, [loading, user?.id, user?.role]);
 
@@ -847,6 +843,10 @@ export const CompanyDashboard: React.FC = () => {
     if (filterAppStatus !== 'ALL' && c.statut !== filterAppStatus) return false;
     return true;
   });
+
+  if (!loading && user?.role !== 'ENTREPRISE') {
+    return <Navigate to="/auth" replace />;
+  }
 
   if (loading || !user) {
     return (
