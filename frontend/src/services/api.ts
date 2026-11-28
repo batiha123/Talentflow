@@ -453,66 +453,51 @@ function getAutonomousResponse(url: string, method: string = 'get', bodyData?: a
   return { data: { success: true, message: 'Action enregistrée avec succès.' } };
 }
 
-// Interceptor: Catch both static Surge HTML rewrites and network errors
+// Interceptor: Handle all API errors — no mock data fallback, always real backend
 api.interceptors.response.use(
   (response) => {
-    // If Surge returned 200 with index.html / 200.html instead of real JSON:
+    // If the host returned an HTML page instead of JSON (misconfigured proxy/CDN)
     if (isHtmlPage(response.data)) {
-      if (response.config.requireLiveResponse) {
-        throw new Error('Le serveur a renvoyé une réponse inattendue. Veuillez réessayer.');
-      }
-      const url = response.config?.url || '';
-      const method = response.config?.method || 'get';
-      return Promise.resolve(getAutonomousResponse(url, method, response.config?.data, response.config?.params));
+      const err: any = new Error('Le serveur ne repond pas correctement. Veuillez reessayer.');
+      return Promise.reject(err);
     }
     return response;
   },
   (error) => {
-    const url = error?.config?.url || '';
-    const method = error?.config?.method || 'get';
-
-    // Render free-tier cold start: ECONNABORTED means timeout waiting for server to wake
-    if (error?.code === 'ECONNABORTED') {
-      if (!error?.config?.requireLiveResponse) {
-        return Promise.resolve(getAutonomousResponse(url, method, error?.config?.data, error?.config?.params));
-      }
-      error.message = 'Serveur en cours de demarrage... Attendez 30 secondes et reessayez.';
-      return Promise.reject(error);
-    }
-
-    // Offline / backend closed fallback:
-    if (
-      !error?.config?.requireLiveResponse && (
-        error?.code === 'ERR_NETWORK' ||
-        !error?.response ||
-        error?.response?.status === 404 ||
-        error?.response?.status >= 500
-      )
-    ) {
-      return Promise.resolve(getAutonomousResponse(url, method, error?.config?.data, error?.config?.params));
-    }
-
     const status = error?.response?.status;
     const serverMessage = error?.response?.data?.message;
 
+    // Render free-tier cold start (timeout)
+    if (error?.code === 'ECONNABORTED') {
+      error.message = 'Le serveur demarre, veuillez patienter 30 secondes et reessayer.';
+      return Promise.reject(error);
+    }
+
+    // Network unreachable
+    if (error?.code === 'ERR_NETWORK' || !error?.response) {
+      error.message = 'Impossible de joindre le serveur. Verifiez votre connexion et reessayez.';
+      return Promise.reject(error);
+    }
+
+    // Server returned an HTTP error status
     let cleanMessage =
       typeof serverMessage === 'string' && serverMessage.trim()
         ? serverMessage
-        : 'Votre demande n’a pas pu aboutir. Veuillez vérifier vos informations et réessayer.';
+        : 'Une erreur est survenue. Veuillez reessayer.';
 
     if (!serverMessage) {
       if (!status || status >= 500) {
-        cleanMessage = 'Le serveur est indisponible. Veuillez réessayer dans quelques instants.';
+        cleanMessage = 'Le serveur est indisponible. Veuillez reessayer dans quelques instants.';
       } else if (status === 400) {
-        cleanMessage = 'Certaines informations saisies sont invalides ou incomplètes.';
+        cleanMessage = 'Informations invalides ou incompletes.';
       } else if (status === 401) {
-        cleanMessage = 'Veuillez vous connecter à votre compte pour effectuer cette action.';
+        cleanMessage = 'Veuillez vous connecter pour effectuer cette action.';
       } else if (status === 403) {
-        cleanMessage = 'Accès réservé : votre profil actuel ne permet pas d’effectuer cette action.';
+        cleanMessage = 'Acces refuse : votre profil ne permet pas cette action.';
       } else if (status === 404) {
-        cleanMessage = 'L’élément ou le compte recherché est introuvable sur la plateforme.';
+        cleanMessage = 'Element introuvable sur la plateforme.';
       } else if (status === 409) {
-        cleanMessage = 'Cette opération a déjà été effectuée (doublon détecté).';
+        cleanMessage = 'Cette operation a deja ete effectuee (doublon detecte).';
       }
     }
 
