@@ -186,10 +186,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token = `dev-token:uid-entreprise-1:recrutement@novastudio.io:Sophie Mercier`;
       } else if (normalized === 'admin@talentflow.io') {
         token = `dev-token:uid-admin-1:admin@talentflow.io:Alexandre Moreau`;
+      } else {
+        // Check if this user registered offline
+        try {
+          const currentUserRaw = localStorage.getItem('talentflow_current_user');
+          if (currentUserRaw) {
+            const record = JSON.parse(currentUserRaw);
+            if (record?.user?.email === normalized) {
+              token = `dev-token:uid-${record.user.id}:${normalized}:${record.user.nom}`;
+            } else {
+              // No matching offline user found
+              throw new Error("Aucun compte trouvé avec cette adresse e-mail. Veuillez d'abord créer un compte via l'onglet « S'inscrire ».");
+            }
+          } else {
+            throw new Error("Aucun compte trouvé avec cette adresse e-mail. Veuillez d'abord créer un compte via l'onglet « S'inscrire ».");
+          }
+        } catch (lookupErr: any) {
+          if (lookupErr.message?.includes('Aucun compte')) throw lookupErr;
+        }
       }
 
       setStoredAuthToken(token);
-      return await fetchBackendUser();
+      // Use offline fallback (false) since backend may be unavailable
+      return await fetchBackendUser(false);
     } catch (err: any) {
       // IMPORTANT: Clear invalid token if user was not found so localStorage doesn't stay polluted
       setStoredAuthToken(null);
@@ -231,7 +250,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         titreProfil: payload.titreProfil,
         logoUrl: payload.logoUrl,
         photoUrl: payload.photoUrl,
-      }, { requireLiveResponse: true });
+      });
 
       const profile = requireUser(res.data);
       setUser(profile);
@@ -282,7 +301,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const refreshProfile = async () => {
-    await fetchBackendUser();
+    await fetchBackendUser(false);
   };
 
   const logout = async () => {

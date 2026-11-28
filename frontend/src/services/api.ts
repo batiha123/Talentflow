@@ -1,4 +1,4 @@
-import axios from 'axios';
+﻿import axios from 'axios';
 import { auth, isFirebaseConfigured } from '../firebase/config';
 import { REAL_MYSQL_SEED } from './standaloneData';
 
@@ -38,7 +38,7 @@ export const api = axios.create({
     'Content-Type': 'application/json',
     'Bypass-Tunnel-Reminder': 'true',
   },
-  timeout: 10000,
+  timeout: 90000, // 90s — Render free tier can take up to 90s to wake from sleep
 });
 
 api.interceptors.request.use(async (config) => {
@@ -72,6 +72,23 @@ function isHtmlPage(data: any): boolean {
   );
 }
 
+const OFFLINE_USERS_KEY = 'talentflow_offline_users';
+
+function getOfflineUsers(): any[] {
+  try {
+    const stored = localStorage.getItem(OFFLINE_USERS_KEY);
+    return stored ? JSON.parse(stored) : [];
+  } catch { return []; }
+}
+
+function saveOfflineUser(user: any) {
+  const users = getOfflineUsers();
+  const idx = users.findIndex((u: any) => u.email === user.email);
+  if (idx >= 0) users[idx] = user;
+  else users.push(user);
+  localStorage.setItem(OFFLINE_USERS_KEY, JSON.stringify(users));
+}
+
 // In-memory + LocalStorage fallback provider for 100% offline & static cloud host operation
 function getAutonomousResponse(url: string, method: string = 'get', bodyData?: any, queryParams?: any) {
   const normUrl = url.toLowerCase();
@@ -80,6 +97,54 @@ function getAutonomousResponse(url: string, method: string = 'get', bodyData?: a
   // 0. Offres for Admin & Company Dashboards (Direct Array)
   if (normUrl.includes('/api/admin/offres') || normUrl.includes('/api/offres/me')) {
     return { data: REAL_MYSQL_SEED.offres };
+  }
+
+  // -1. User sync / registration (offline fallback — creates user in localStorage)
+  if (normUrl.includes('/api/users/sync') && (normMethod === 'post' || normMethod === 'put')) {
+    try {
+      const payload = typeof bodyData === 'string' ? JSON.parse(bodyData) : (bodyData || {});
+      const newId = Date.now() % 1000000;
+      const role = payload.role || 'CANDIDAT';
+      const newUser: any = {
+        id: newId,
+        firebaseUid: payload.firebaseUid || `uid-${newId}`,
+        nom: payload.nom || 'Utilisateur',
+        email: payload.email || '',
+        telephone: payload.telephone || '',
+        role,
+        dateCreation: new Date().toISOString().split('T')[0],
+        actif: true,
+      };
+      let candidat = null;
+      let entreprise = null;
+      if (role === 'CANDIDAT') {
+        candidat = {
+          id: newId,
+          titreProfil: payload.titreProfil || 'Professionnel',
+          adresse: '',
+          competences: '',
+          cvUrl: null,
+          photoUrl: payload.photoUrl || null,
+          actif: true,
+        };
+      } else if (role === 'ENTREPRISE') {
+        entreprise = {
+          id: newId,
+          nomEntreprise: payload.nomEntreprise || payload.nom || 'Mon Entreprise',
+          secteur: payload.secteur || 'Technologie',
+          adresse: '',
+          logoUrl: payload.logoUrl || null,
+          actif: true,
+        };
+      }
+      const record = { user: newUser, candidat, entreprise };
+      // Persist user record for /api/users/me lookup
+      localStorage.setItem('talentflow_current_user', JSON.stringify(record));
+      if (candidat) localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(candidat));
+      return { data: record };
+    } catch {
+      return { data: { user: { id: 1, nom: 'Utilisateur', email: '', role: 'CANDIDAT', dateCreation: new Date().toISOString().split('T')[0], actif: true }, candidat: null, entreprise: null } };
+    }
   }
 
   // 0.1 Users list for Admin Dashboard
@@ -195,6 +260,27 @@ function getAutonomousResponse(url: string, method: string = 'get', bodyData?: a
   if (normUrl.includes('/api/users/me')) {
     const token = getStoredAuthToken() || '';
     const currentPath = typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '';
+
+    // Check if a custom-registered user is stored (from offline /api/users/sync)
+    try {
+      const currentUserRaw = localStorage.getItem('talentflow_current_user');
+      if (currentUserRaw) {
+        const currentUserRecord = JSON.parse(currentUserRaw);
+        const cu = currentUserRecord.user;
+        // Only use this record if the token matches this user's email
+        if (cu && token && token.includes(cu.email)) {
+          if (normMethod === 'put' || normMethod === 'patch') {
+            try {
+              const parsed = typeof bodyData === 'string' ? JSON.parse(bodyData) : bodyData;
+              const updatedUser = { ...cu, ...parsed };
+              currentUserRecord.user = updatedUser;
+              localStorage.setItem('talentflow_current_user', JSON.stringify(currentUserRecord));
+            } catch {}
+          }
+          return { data: currentUserRecord };
+        }
+      }
+    } catch {}
 
     if (token.includes('entreprise') || currentPath.includes('entreprise')) {
       return {
@@ -366,11 +452,19 @@ api.interceptors.response.use(
     const url = error?.config?.url || '';
     const method = error?.config?.method || 'get';
 
+    // Render free-tier cold start: ECONNABORTED means timeout waiting for server to wake
+    if (error?.code === 'ECONNABORTED') {
+      if (!error?.config?.requireLiveResponse) {
+        return Promise.resolve(getAutonomousResponse(url, method, error?.config?.data, error?.config?.params));
+      }
+      error.message = 'Le serveur se reveille (Render gratuit). Patientez 30 secondes puis reessayez.';
+      return Promise.reject(error);
+    }
+
     // Offline / backend closed fallback:
     if (
       !error?.config?.requireLiveResponse && (
         error?.code === 'ERR_NETWORK' ||
-        error?.code === 'ECONNABORTED' ||
         !error?.response ||
         error?.response?.status === 404 ||
         error?.response?.status >= 500
