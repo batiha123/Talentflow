@@ -476,7 +476,7 @@ api.interceptors.response.use(
       if (!error?.config?.requireLiveResponse) {
         return Promise.resolve(getAutonomousResponse(url, method, error?.config?.data, error?.config?.params));
       }
-      error.message = 'Le serveur se reveille (Render gratuit). Patientez 30 secondes puis reessayez.';
+      error.message = 'Serveur en cours de demarrage... Attendez 30 secondes et reessayez.';
       return Promise.reject(error);
     }
 

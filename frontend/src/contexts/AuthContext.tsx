@@ -207,8 +207,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       setStoredAuthToken(token);
-      // Use offline fallback (false) since backend may be unavailable
-      return await fetchBackendUser(false);
+      // Always require real backend for login — data must come from MySQL
+      return await fetchBackendUser(true);
     } catch (err: any) {
       // IMPORTANT: Clear invalid token if user was not found so localStorage doesn't stay polluted
       setStoredAuthToken(null);
@@ -250,7 +250,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         titreProfil: payload.titreProfil,
         logoUrl: payload.logoUrl,
         photoUrl: payload.photoUrl,
-      });
+      }, { requireLiveResponse: true }); // Must save to real MySQL — no localStorage fallback
 
       const profile = requireUser(res.data);
       setUser(profile);
