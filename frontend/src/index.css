@@ -525,11 +525,12 @@ button,
 }
 
 @media only screen and (max-width: 480px) {
-  .logo-box .brand-title {
-    font-size: 17px !important;
+  .logo-box .brand-title,
+  .brand-title {
+    display: none !important;
   }
   .outer-box {
-    gap: 6px !important;
+    gap: 4px !important;
   }
 }
 
@@ -592,7 +593,7 @@ button,
 }
 
 /* Modals & Dialogs on Mobile (Bottom sheet feel or centered comfortable padding) */
-@media only screen and (max-width: 640px) {
+@media only screen and (max-width: 768px) {
   .superio-modal-backdrop {
     padding: 10px !important;
     align-items: flex-end !important;
@@ -604,6 +605,20 @@ button,
     width: 100% !important;
     max-width: 100% !important;
     margin: 0 !important;
+    box-sizing: border-box !important;
+  }
+  .superio-modal-card .row,
+  .default-form .row {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  .superio-modal-card [class*="col-"],
+  .default-form [class*="col-"] {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 0 0 100% !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 }
 

@@ -525,40 +525,37 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
             </nav>
           </div>
 
-          <div className="outer-box" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <div className="outer-box" style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
             {/* Language Switcher Button (FR | AR) */}
             <button
               type="button"
               onClick={toggleLang}
+              className="lang-toggle-btn"
               title={lang === 'fr' ? 'التحويل إلى العربية' : 'Passer en Français'}
               style={{
                 display: 'inline-flex',
                 alignItems: 'center',
-                gap: '6px',
-                padding: '6px 14px',
+                gap: '4px',
+                padding: '5px 10px',
                 borderRadius: '10px',
                 border: '1px solid rgba(99, 102, 241, 0.4)',
                 background: darkMode ? 'rgba(30, 41, 59, 0.95)' : '#ffffff',
                 color: '#4f46e5',
                 cursor: 'pointer',
                 fontWeight: 700,
-                fontSize: '13px',
+                fontSize: '12px',
                 boxShadow: '0 2px 8px rgba(99, 102, 241, 0.12)',
               }}
             >
               {lang === 'fr' ? (
                 <>
-                  <span style={{ fontSize: '16px' }}>🇫🇷</span>
+                  <span style={{ fontSize: '15px' }}>🇫🇷</span>
                   <strong style={{ color: '#4f46e5' }}>FR</strong>
-                  <span style={{ color: '#cbd5e1', fontSize: '11px' }}>|</span>
-                  <span style={{ color: '#94a3b8' }}>AR</span>
                 </>
               ) : (
                 <>
-                  <span style={{ fontSize: '16px' }}>🇸🇦</span>
-                  <strong style={{ color: '#4f46e5' }}>العربية</strong>
-                  <span style={{ color: '#cbd5e1', fontSize: '11px' }}>|</span>
-                  <span style={{ color: '#94a3b8' }}>FR</span>
+                  <span style={{ fontSize: '15px' }}>🇸🇦</span>
+                  <strong style={{ color: '#4f46e5' }}>AR</strong>
                 </>
               )}
             </button>
@@ -569,8 +566,8 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
               onClick={() => setDarkMode(!darkMode)}
               title={darkMode ? 'Passer en mode clair' : 'Passer en mode sombre 3D'}
               style={{
-                width: '40px',
-                height: '40px',
+                width: '36px',
+                height: '36px',
                 borderRadius: '10px',
                 border: '1px solid rgba(148, 163, 184, 0.35)',
                 background: darkMode ? 'rgba(30, 41, 59, 0.9)' : '#f8fafc',
@@ -579,7 +576,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                 alignItems: 'center',
                 justifyContent: 'center',
                 cursor: 'pointer',
-                fontSize: '18px',
+                fontSize: '16px',
               }}
             >
               <i className={darkMode ? 'la la-sun' : 'la la-moon'}></i>
@@ -1059,9 +1056,12 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
           <div className="main-box">
             <div className="nav-outer">
               <div className="logo-box">
-                <div className="logo">
-                  <Link to="/">
-                    <img src="/images/logo.svg" alt="Superio" title="Superio" />
+                <div className="logo" style={{ display: 'flex', alignItems: 'center' }}>
+                  <Link to="/" style={{ display: 'flex', alignItems: 'center', textDecoration: 'none' }}>
+                    <img src="/images/logo.svg" alt="TalentFlow" title="TalentFlow" style={{ height: '34px', width: 'auto' }} />
+                    <span className="brand-title desktop-nav-only" style={{ fontWeight: 800, fontSize: '20px', marginLeft: '8px', color: darkMode ? '#fff' : '#1e293b' }}>
+                      TalentFlow
+                    </span>
                   </Link>
                 </div>
               </div>
@@ -1088,17 +1088,18 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
               </nav>
             </div>
 
-            <div className="outer-box" style={{ gap: '8px' }}>
+            <div className="outer-box" style={{ gap: '6px' }}>
               {/* Language Switcher */}
               <button
                 type="button"
                 onClick={toggleLang}
+                className="lang-toggle-btn"
                 title={lang === 'fr' ? 'التحويل إلى العربية' : 'Passer en Français'}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '6px',
-                  padding: '5px 12px',
+                  gap: '4px',
+                  padding: '5px 10px',
                   borderRadius: '10px',
                   border: '1px solid rgba(99, 102, 241, 0.4)',
                   background: darkMode ? 'rgba(30, 41, 59, 0.95)' : '#ffffff',
@@ -1112,15 +1113,11 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
                   <>
                     <span>🇫🇷</span>
                     <strong>FR</strong>
-                    <span style={{ color: '#cbd5e1' }}>|</span>
-                    <span style={{ color: '#94a3b8' }}>AR</span>
                   </>
                 ) : (
                   <>
                     <span>🇸🇦</span>
-                    <strong>العربية</strong>
-                    <span style={{ color: '#cbd5e1' }}>|</span>
-                    <span style={{ color: '#94a3b8' }}>FR</span>
+                    <strong>AR</strong>
                   </>
                 )}
               </button>
@@ -1131,8 +1128,8 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
                 onClick={() => setDarkMode(!darkMode)}
                 title={darkMode ? 'Mode clair' : 'Mode sombre 3D'}
                 style={{
-                  width: '38px',
-                  height: '38px',
+                  width: '36px',
+                  height: '36px',
                   borderRadius: '10px',
                   border: '1px solid rgba(148, 163, 184, 0.35)',
                   background: darkMode ? 'rgba(30, 41, 59, 0.9)' : '#f8fafc',
@@ -1141,7 +1138,7 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
                   alignItems: 'center',
                   justifyContent: 'center',
                   cursor: 'pointer',
-                  fontSize: '17px',
+                  fontSize: '16px',
                 }}
               >
                 <i className={darkMode ? 'la la-sun' : 'la la-moon'}></i>
@@ -1150,7 +1147,7 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
               {user.role === 'CANDIDAT' && (
                 <button
                   onClick={() => onTabChange('favorites')}
-                  className="menu-btn"
+                  className="desktop-nav-only menu-btn"
                   title="Mes Favoris"
                 >
                   <span className="icon la la-heart-o"></span>
@@ -1165,11 +1162,11 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: '10px',
+                    gap: '6px',
                     background: 'transparent',
                     border: '1px solid rgba(148, 163, 184, 0.25)',
                     borderRadius: '40px',
-                    padding: '5px 14px 5px 6px',
+                    padding: '3px 8px 3px 3px',
                     cursor: 'pointer',
                   }}
                 >
@@ -1177,9 +1174,9 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
                     src={getUserAvatarUrl(user.id, user.role, entreprise?.logoUrl, candidat?.photoUrl)}
                     alt={user.nom}
                     style={{
-                      width: '40px',
-                      height: '40px',
-                      minWidth: '40px',
+                      width: '34px',
+                      height: '34px',
+                      minWidth: '34px',
                       borderRadius: '50%',
                       objectFit: 'cover',
                       border: '2px solid #4f46e5',
@@ -1187,18 +1184,18 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
                     }}
                   />
                   <span
-                    className="name"
+                    className="name desktop-nav-only"
                     style={{
                       fontWeight: 600,
-                      fontSize: '14px',
+                      fontSize: '13px',
                       color: darkMode ? '#f8fafc' : '#1e293b',
                     }}
                   >
                     {user.nom}
                   </span>
                   <i
-                    className={`la la-angle-${userDropdownOpen ? 'up' : 'down'}`}
-                    style={{ fontSize: '13px', color: '#4f46e5' }}
+                    className={`la la-angle-${userDropdownOpen ? 'up' : 'down'} desktop-nav-only`}
+                    style={{ fontSize: '12px', color: '#4f46e5' }}
                   ></i>
                 </button>
 

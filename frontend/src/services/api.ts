@@ -67,7 +67,7 @@ function isHtmlPage(data: any): boolean {
 }
 
 // In-memory + LocalStorage fallback provider for 100% offline & static cloud host operation
-function getAutonomousResponse(url: string, method: string = 'get', bodyData?: any) {
+function getAutonomousResponse(url: string, method: string = 'get', bodyData?: any, queryParams?: any) {
   const normUrl = url.toLowerCase();
   const normMethod = method.toLowerCase();
 
@@ -109,24 +109,25 @@ function getAutonomousResponse(url: string, method: string = 'get', bodyData?: a
     }
     let filtered = [...REAL_MYSQL_SEED.offres];
     try {
+      let searchParams = new URLSearchParams();
       const qIndex = url.indexOf('?');
       if (qIndex !== -1) {
-        const searchParams = new URLSearchParams(url.substring(qIndex));
-        const kw = searchParams.get('keyword')?.toLowerCase();
-        const loc = searchParams.get('localisation')?.toLowerCase();
-        const tc = searchParams.get('typeContrat');
-        const cat = searchParams.get('categorie');
-        if (kw) {
-          filtered = filtered.filter((o) =>
-            o.titre.toLowerCase().includes(kw) ||
-            o.nomEntreprise.toLowerCase().includes(kw) ||
-            (o.competencesRequises || '').toLowerCase().includes(kw)
-          );
-        }
-        if (loc) filtered = filtered.filter((o) => (o.localisation || '').toLowerCase().includes(loc));
-        if (tc) filtered = filtered.filter((o) => o.typeContrat === tc);
-        if (cat) filtered = filtered.filter((o) => (o.categorie || '').toLowerCase() === cat.toLowerCase());
+        searchParams = new URLSearchParams(url.substring(qIndex));
       }
+      const kw = (queryParams?.keyword || searchParams.get('keyword'))?.toLowerCase();
+      const loc = (queryParams?.localisation || searchParams.get('localisation'))?.toLowerCase();
+      const tc = queryParams?.typeContrat || searchParams.get('typeContrat');
+      const cat = queryParams?.categorie || searchParams.get('categorie');
+      if (kw) {
+        filtered = filtered.filter((o) =>
+          o.titre.toLowerCase().includes(kw) ||
+          o.nomEntreprise.toLowerCase().includes(kw) ||
+          (o.competencesRequises || '').toLowerCase().includes(kw)
+        );
+      }
+      if (loc) filtered = filtered.filter((o) => (o.localisation || '').toLowerCase().includes(loc));
+      if (tc) filtered = filtered.filter((o) => o.typeContrat === tc);
+      if (cat) filtered = filtered.filter((o) => (o.categorie || '').toLowerCase() === cat.toLowerCase());
     } catch {}
     return {
       data: {
@@ -348,7 +349,7 @@ api.interceptors.response.use(
     if (isHtmlPage(response.data)) {
       const url = response.config?.url || '';
       const method = response.config?.method || 'get';
-      return Promise.resolve(getAutonomousResponse(url, method, response.config?.data));
+      return Promise.resolve(getAutonomousResponse(url, method, response.config?.data, response.config?.params));
     }
     return response;
   },
@@ -364,7 +365,7 @@ api.interceptors.response.use(
       error?.response?.status === 404 ||
       error?.response?.status >= 500
     ) {
-      return Promise.resolve(getAutonomousResponse(url, method, error?.config?.data));
+      return Promise.resolve(getAutonomousResponse(url, method, error?.config?.data, error?.config?.params));
     }
 
     const status = error?.response?.status;
