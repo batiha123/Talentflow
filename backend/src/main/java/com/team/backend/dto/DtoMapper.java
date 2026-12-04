@@ -81,6 +81,7 @@ public class DtoMapper {
     public OffreDTO toOffreDTO(Offre o, long applicationsCount) {
         if (o == null) return null;
         Entreprise e = o.getEntreprise();
+        TestTechnique tt = o.getTestTechnique();
         return new OffreDTO(
             o.getId(),
             e != null ? e.getId() : null,
@@ -103,7 +104,9 @@ public class DtoMapper {
             o.getDatePublication(),
             o.getDateExpiration(),
             o.getStatut(),
-            applicationsCount
+            applicationsCount,
+            tt != null ? tt.getId() : null,
+            tt != null ? tt.getTitre() : null
         );
     }
 

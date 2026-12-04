@@ -63,10 +63,16 @@ public class TestEtEvaluationService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Seule une entreprise ou un administrateur peut créer un test technique.");
         }
 
-        Offre offre = offreRepository.findById(req.offreId())
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable."));
-
-        verifierProprietaireOffre(offre);
+        Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId()).orElse(null);
+        Offre offre = null;
+        if (req.offreId() != null) {
+            offre = offreRepository.findById(req.offreId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable."));
+            verifierProprietaireOffre(offre);
+            if (ent == null) ent = offre.getEntreprise();
+        } else if (ent == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Profil entreprise requis pour créer un test technique.");
+        }
 
         int duree = req.dureeMinutes() != null ? req.dureeMinutes() : 20;
         if (duree < 1 || duree > 240) {
@@ -85,9 +91,14 @@ public class TestEtEvaluationService {
         }
         validateQuestions(questions);
 
+        String titre = req.titre() != null && !req.titre().isBlank()
+            ? req.titre().trim()
+            : (offre != null ? "Test Technique - " + offre.getTitre() : "Test Technique QCM");
+
         TestTechnique t = new TestTechnique();
+        t.setEntreprise(ent);
         t.setOffre(offre);
-        t.setTitre(req.titre() != null && !req.titre().isBlank() ? req.titre().trim() : "Test Technique - " + offre.getTitre());
+        t.setTitre(titre);
         t.setDescription(req.description() != null ? req.description().trim() : "");
         t.setDureeMinutes(duree);
         t.setScoreMinimum(scoreMin);
@@ -103,6 +114,10 @@ public class TestEtEvaluationService {
         }
 
         t = testRepository.save(t);
+        if (offre != null && t.isPublie()) {
+            offre.setTestTechnique(t);
+            offreRepository.save(offre);
+        }
         return toDTO(t, true);
     }
 
@@ -111,6 +126,9 @@ public class TestEtEvaluationService {
         Utilisateur u = securityUtils.getCurrentUtilisateur();
         boolean includeAnswers = (u.getRole() == RoleUtilisateur.ENTREPRISE || u.getRole() == RoleUtilisateur.ADMIN);
         boolean isCandidat = (u.getRole() == RoleUtilisateur.CANDIDAT);
+
+        Offre offre = offreRepository.findById(offreId).orElse(null);
+        if (offre == null) return Collections.emptyList();
 
         if (isCandidat) {
             Candidat cand = candidatRepository.findByUtilisateurId(u.getId()).orElse(null);
@@ -123,11 +141,25 @@ public class TestEtEvaluationService {
             }
         }
 
-        List<TestTechnique> tests = isCandidat
+        List<TestTechnique> result = new ArrayList<>();
+        // 1. Primary: test explicitly selected on the offer
+        if (offre.getTestTechnique() != null) {
+            TestTechnique linked = offre.getTestTechnique();
+            if (!isCandidat || linked.isPublie()) {
+                result.add(linked);
+            }
+        }
+        // 2. Legacy fallback: tests pointing directly to offre_id
+        List<TestTechnique> legacy = isCandidat
             ? testRepository.findByOffreIdAndPublieTrueOrderByDateCreationDesc(offreId)
             : testRepository.findByOffreIdOrderByDateCreationDesc(offreId);
+        for (TestTechnique lt : legacy) {
+            if (result.stream().noneMatch(existing -> existing.getId().equals(lt.getId()))) {
+                result.add(lt);
+            }
+        }
 
-        return tests.stream()
+        return result.stream()
             .map(t -> toDTO(t, includeAnswers))
             .toList();
     }
@@ -140,7 +172,7 @@ public class TestEtEvaluationService {
         }
         Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId())
             .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Accès réservé aux entreprises."));
-        return testRepository.findByOffreEntrepriseIdOrderByDateCreationDesc(ent.getId()).stream()
+        return testRepository.findAllByEntrepriseId(ent.getId()).stream()
             .map(t -> toDTO(t, true))
             .toList();
     }
@@ -157,12 +189,15 @@ public class TestEtEvaluationService {
             }
             Candidat cand = candidatRepository.findByUtilisateurId(u.getId())
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Profil candidat introuvable."));
-            Candidature app = candidatureRepository.findByCandidatIdAndOffreId(cand.getId(), t.getOffre().getId())
-                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Vous devez avoir postulé à cette offre pour accéder au test."));
-            boolean alreadyPassed = passageRepository.existsByTestIdAndCandidatureId(t.getId(), app.getId());
-            if (!alreadyPassed && (app.getStatut() == StatutCandidature.RETIREE ||
-                app.getStatut() == StatutCandidature.REFUSEE ||
-                app.getStatut() == StatutCandidature.ACCEPTEE)) {
+            List<Candidature> apps = candidatureRepository.findByCandidatIdOrderByDateCandidatureDesc(cand.getId());
+            Candidature matchedApp = apps.stream()
+                .filter(app -> isTestLinkedToOffer(t, app.getOffre()))
+                .findFirst()
+                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Vous devez avoir postulé à une offre associée à ce test."));
+            boolean alreadyPassed = passageRepository.existsByTestIdAndCandidatureId(t.getId(), matchedApp.getId());
+            if (!alreadyPassed && (matchedApp.getStatut() == StatutCandidature.RETIREE ||
+                matchedApp.getStatut() == StatutCandidature.REFUSEE ||
+                matchedApp.getStatut() == StatutCandidature.ACCEPTEE)) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Ce test n'est plus accessible car votre candidature est clôturée.");
             }
         }
@@ -192,7 +227,7 @@ public class TestEtEvaluationService {
         TestTechnique t = testRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable."));
 
-        verifierProprietaireOffre(t.getOffre());
+        verifierProprietaireTest(t);
 
         if (req.titre() != null && !req.titre().isBlank()) t.setTitre(req.titre().trim());
         if (req.description() != null) t.setDescription(req.description().trim());
@@ -236,7 +271,7 @@ public class TestEtEvaluationService {
         TestTechnique t = testRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable."));
 
-        verifierProprietaireOffre(t.getOffre());
+        verifierProprietaireTest(t);
         List<QuestionDTO> existingQuestions = parseQuestions(t.getQuestionsJson());
         if (existingQuestions.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Impossible de publier un test sans questions.");
@@ -251,11 +286,17 @@ public class TestEtEvaluationService {
     public void supprimerTest(Long id) {
         TestTechnique t = testRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable."));
-        verifierProprietaireOffre(t.getOffre());
+        verifierProprietaireTest(t);
         if (passageRepository.countByTestId(t.getId()) > 0) {
             throw new ApiException(
                 HttpStatus.CONFLICT,
                 "Impossible de supprimer ce test car des candidats l'ont déjà passé."
+            );
+        }
+        if (offreRepository.existsByTestTechniqueId(t.getId())) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Impossible de supprimer ce test car il est associé à une ou plusieurs offres d'emploi. Retirez-le d'abord de ces offres."
             );
         }
         testRepository.delete(t);
@@ -272,7 +313,7 @@ public class TestEtEvaluationService {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Accès refusé à ce résultat de test.");
             }
         } else if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
-            verifierProprietaireOffre(pt.getTest().getOffre());
+            verifierProprietaireOffre(pt.getCandidature().getOffre());
         }
 
         TestTechnique test = pt.getTest();
@@ -316,6 +357,30 @@ public class TestEtEvaluationService {
             pt.getDatePassage(),
             details
         );
+    }
+
+    private void verifierProprietaireTest(TestTechnique test) {
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
+        if (u.getRole() == RoleUtilisateur.ADMIN) return;
+        if (u.getRole() != RoleUtilisateur.ENTREPRISE) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Action réservée aux entreprises.");
+        }
+        Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId())
+            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Profil entreprise introuvable."));
+        Entreprise owner = test.getEntreprise() != null
+            ? test.getEntreprise()
+            : (test.getOffre() != null ? test.getOffre().getEntreprise() : null);
+        if (owner == null || !owner.getId().equals(ent.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Ce test technique ne vous appartient pas.");
+        }
+    }
+
+    private boolean isTestLinkedToOffer(TestTechnique test, Offre offre) {
+        if (test == null || offre == null) return false;
+        if (offre.getTestTechnique() != null && offre.getTestTechnique().getId().equals(test.getId())) {
+            return true;
+        }
+        return test.getOffre() != null && test.getOffre().getId().equals(offre.getId());
     }
 
     private void verifierProprietaireOffre(Offre offre) {
@@ -382,7 +447,7 @@ public class TestEtEvaluationService {
             );
         }
 
-        if (!candApp.getOffre().getId().equals(test.getOffre().getId())) {
+        if (!isTestLinkedToOffer(test, candApp.getOffre())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le test ne correspond pas à l'offre postulée.");
         }
 
@@ -448,7 +513,7 @@ public class TestEtEvaluationService {
         }
         Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId())
             .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Entreprise introuvable."));
-        return passageRepository.findByTestOffreEntrepriseIdOrderByDatePassageDesc(ent.getId())
+        return passageRepository.findByCandidatureOffreEntrepriseIdOrderByDatePassageDesc(ent.getId())
             .stream().map(this::toPassageDTO).toList();
     }
 
@@ -688,11 +753,15 @@ public class TestEtEvaluationService {
                 .toList();
         }
         long nbPassages = passageRepository.countByTestId(t.getId());
+        Offre linkedOffre = t.getOffre();
+        Entreprise owner = t.getEntreprise() != null
+            ? t.getEntreprise()
+            : (linkedOffre != null ? linkedOffre.getEntreprise() : null);
         return new TestTechniqueDTO(
             t.getId(),
-            t.getOffre().getId(),
-            t.getOffre().getTitre(),
-            t.getOffre().getEntreprise().getNomEntreprise(),
+            linkedOffre != null ? linkedOffre.getId() : null,
+            linkedOffre != null ? linkedOffre.getTitre() : null,
+            owner != null ? owner.getNomEntreprise() : null,
             t.getTitre(),
             t.getDescription(),
             t.getDureeMinutes(),
@@ -708,6 +777,7 @@ public class TestEtEvaluationService {
 
     private PassageTestDTO toPassageDTO(PassageTest pt) {
         Candidat c = pt.getCandidature().getCandidat();
+        Offre appOffre = pt.getCandidature().getOffre();
         return new PassageTestDTO(
             pt.getId(),
             pt.getTest().getId(),
@@ -716,8 +786,8 @@ public class TestEtEvaluationService {
             c.getId(),
             c.getUtilisateur().getNom(),
             c.getUtilisateur().getEmail(),
-            pt.getTest().getOffre().getId(),
-            pt.getTest().getOffre().getTitre(),
+            appOffre != null ? appOffre.getId() : null,
+            appOffre != null ? appOffre.getTitre() : null,
             pt.getBonnesReponses(),
             pt.getTotalQuestions(),
             pt.getScore(),

@@ -708,6 +708,11 @@ export const JobDetailPage: React.FC = () => {
                   <li className="time">{offre.typeContrat}</li>
                   {offre.modeTravail && <li className="privacy">{offre.modeTravail}</li>}
                   <li className="required">{offre.statut}</li>
+                  {offre.testTechniqueTitre && (
+                    <li style={{ background: '#eef2ff', color: '#4f46e5', fontWeight: 700 }}>
+                      📝 Test QCM inclus : {offre.testTechniqueTitre}
+                    </li>
+                  )}
                 </ul>
               </div>
 

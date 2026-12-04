@@ -84,6 +84,8 @@ export interface Offre {
   dateExpiration?: string;
   statut: StatutOffre;
   nombreCandidatures: number;
+  testTechniqueId?: number | null;
+  testTechniqueTitre?: string | null;
 }
 
 export interface Candidature {
@@ -165,9 +167,9 @@ export interface QuestionDTO {
 
 export interface TestTechnique {
   id: number;
-  offreId: number;
-  offreTitre: string;
-  nomEntreprise: string;
+  offreId?: number | null;
+  offreTitre?: string | null;
+  nomEntreprise?: string | null;
   titre: string;
   description?: string;
   dureeMinutes: number;

@@ -7,11 +7,13 @@ import com.team.backend.entity.Offre;
 import com.team.backend.entity.RoleUtilisateur;
 import com.team.backend.entity.StatutCandidature;
 import com.team.backend.entity.StatutOffre;
+import com.team.backend.entity.TestTechnique;
 import com.team.backend.entity.Utilisateur;
 import com.team.backend.exception.ApiException;
 import com.team.backend.repository.CandidatureRepository;
 import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.OffreRepository;
+import com.team.backend.repository.TestTechniqueRepository;
 import com.team.backend.security.SecurityUtils;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
@@ -39,6 +41,7 @@ public class OffreController {
     private final OffreRepository offreRepository;
     private final EntrepriseRepository entrepriseRepository;
     private final CandidatureRepository candidatureRepository;
+    private final TestTechniqueRepository testTechniqueRepository;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
 
@@ -46,12 +49,14 @@ public class OffreController {
         OffreRepository offreRepository,
         EntrepriseRepository entrepriseRepository,
         CandidatureRepository candidatureRepository,
+        TestTechniqueRepository testTechniqueRepository,
         SecurityUtils securityUtils,
         DtoMapper mapper
     ) {
         this.offreRepository = offreRepository;
         this.entrepriseRepository = entrepriseRepository;
         this.candidatureRepository = candidatureRepository;
+        this.testTechniqueRepository = testTechniqueRepository;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
     }
@@ -116,7 +121,7 @@ public class OffreController {
 
         Offre o = new Offre();
         o.setEntreprise(e);
-        applyRequestToEntity(req, o);
+        applyRequestToEntity(req, o, e);
         o.setDatePublication(LocalDate.now());
         if (o.getStatut() == null) {
             o.setStatut(StatutOffre.ACTIVE);
@@ -136,7 +141,7 @@ public class OffreController {
         verifyOfferOwnershipOrAdmin(u, o);
         validateOfferBusinessRules(req, o.getEntreprise(), o.getId());
 
-        applyRequestToEntity(req, o);
+        applyRequestToEntity(req, o, o.getEntreprise());
         o = offreRepository.save(o);
         return mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE));
     }
@@ -250,7 +255,7 @@ public class OffreController {
         }
     }
 
-    private void applyRequestToEntity(OffreDTO.SaveRequest req, Offre o) {
+    private void applyRequestToEntity(OffreDTO.SaveRequest req, Offre o, Entreprise entreprise) {
         o.setTitre(req.titre().trim());
         o.setDescription(req.description().trim());
         o.setMissions(req.missions() != null ? req.missions().trim() : null);
@@ -266,6 +271,26 @@ public class OffreController {
         o.setDateExpiration(req.dateExpiration());
         if (req.statut() != null) {
             o.setStatut(req.statut());
+        }
+
+        if (req.testTechniqueId() != null) {
+            TestTechnique test = testTechniqueRepository.findById(req.testTechniqueId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Le test technique sélectionné est introuvable."));
+            Entreprise testOwner = test.getEntreprise() != null
+                ? test.getEntreprise()
+                : (test.getOffre() != null ? test.getOffre().getEntreprise() : null);
+            if (entreprise != null && testOwner != null && !testOwner.getId().equals(entreprise.getId())) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Vous ne pouvez associer que vos propres tests techniques.");
+            }
+            if (!test.isPublie()) {
+                throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Ce test technique est encore en brouillon. Publiez-le d'abord avant de l'associer à une offre."
+                );
+            }
+            o.setTestTechnique(test);
+        } else {
+            o.setTestTechnique(null);
         }
     }
 }

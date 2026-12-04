@@ -16,7 +16,11 @@ public class TestTechnique {
     private Long id;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "offre_id", nullable = false)
+    @JoinColumn(name = "entreprise_id")
+    private Entreprise entreprise;
+
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "offre_id", nullable = true)
     private Offre offre;
 
     @Column(nullable = false, length = 255)
@@ -49,6 +53,8 @@ public class TestTechnique {
     public TestTechnique() {}
 
     public Long getId() { return id; }
+    public Entreprise getEntreprise() { return entreprise; }
+    public void setEntreprise(Entreprise entreprise) { this.entreprise = entreprise; }
     public Offre getOffre() { return offre; }
     public void setOffre(Offre offre) { this.offre = offre; }
     public String getTitre() { return titre; }

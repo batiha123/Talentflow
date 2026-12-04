@@ -157,6 +157,7 @@ class BackendApplicationTests {
             new BigDecimal("80000"),
             new BigDecimal("50000"),
             LocalDate.now().plusDays(30),
+            null,
             null
         );
         mockMvc.perform(post("/api/offres")
@@ -180,6 +181,7 @@ class BackendApplicationTests {
             new BigDecimal("50000"),
             new BigDecimal("65000"),
             LocalDate.now().minusDays(2),
+            null,
             null
         );
         mockMvc.perform(post("/api/offres")
@@ -203,6 +205,7 @@ class BackendApplicationTests {
             new BigDecimal("60000"),
             new BigDecimal("72000"),
             LocalDate.now().plusDays(30),
+            null,
             null
         );
         mockMvc.perform(post("/api/offres")

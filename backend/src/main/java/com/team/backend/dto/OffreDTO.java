@@ -29,7 +29,9 @@ public record OffreDTO(
     LocalDate datePublication,
     LocalDate dateExpiration,
     StatutOffre statut,
-    long nombreCandidatures
+    long nombreCandidatures,
+    Long testTechniqueId,
+    String testTechniqueTitre
 ) {
     public record SaveRequest(
         @NotBlank(message = "Le titre du poste est obligatoire") String titre,
@@ -45,6 +47,7 @@ public record OffreDTO(
         @PositiveOrZero(message = "Le salaire doit être positif") BigDecimal salaire,
         @PositiveOrZero(message = "Le salaire maximum doit être positif") BigDecimal salaireMax,
         LocalDate dateExpiration,
-        StatutOffre statut
+        StatutOffre statut,
+        Long testTechniqueId
     ) {}
 }

@@ -13,6 +13,8 @@ import java.util.List;
 
 public interface OffreRepository extends JpaRepository<Offre, Long> {
     List<Offre> findByEntrepriseIdOrderByDatePublicationDesc(Long entrepriseId);
+    boolean existsByTestTechniqueId(Long testTechniqueId);
+    List<Offre> findByTestTechniqueId(Long testTechniqueId);
     long countByEntrepriseId(Long entrepriseId);
     long countByEntrepriseIdAndStatut(Long entrepriseId, StatutOffre statut);
     long countByStatut(StatutOffre statut);

@@ -12,6 +12,7 @@ public interface PassageTestRepository extends JpaRepository<PassageTest, Long> 
     List<PassageTest> findByCandidatureIdOrderByDatePassageDesc(Long candidatureId);
     List<PassageTest> findByTestId(Long testId);
     List<PassageTest> findByTestOffreEntrepriseIdOrderByDatePassageDesc(Long entrepriseId);
+    List<PassageTest> findByCandidatureOffreEntrepriseIdOrderByDatePassageDesc(Long entrepriseId);
     long countByTestId(Long testId);
 }
 

@@ -85,25 +85,27 @@ export const CompanyDashboard: React.FC = () => {
     description: '',
     missions: '',
     profilRecherche: '',
-    localisation: 'Paris, France',
+    localisation: '',
     modeTravail: 'Hybride',
     categorie: 'Ingénierie & Tech',
     typeContrat: 'CDI',
     niveauExperience: 'Confirmé (3–5 ans)',
     competencesRequises: '',
-    salaire: '55000',
-    salaireMax: '68000',
+    salaire: '',
+    salaireMax: '',
     statut: 'ACTIVE',
+    hasTest: false,
+    testTechniqueId: '',
   });
 
   // Interview Schedule Modal
   const [scheduleTarget, setScheduleTarget] = useState<Candidature | null>(null);
   const [selectedCandidateProfile, setSelectedCandidateProfile] = useState<Candidature | null>(null);
   const [interviewForm, setInterviewForm] = useState({
-    dateEntretien: '2026-10-25T14:30',
-    typeEntretien: 'Visioconférence Technique',
-    lienOuLieu: 'https://meet.superio-emploi.fr/entretien-direct',
-    commentaire: 'Entretien technique de 45 minutes avec le Lead Tech.',
+    dateEntretien: '',
+    typeEntretien: 'Visioconférence',
+    lienOuLieu: '',
+    commentaire: '',
   });
 
   // Company Profile state
@@ -164,7 +166,7 @@ export const CompanyDashboard: React.FC = () => {
   });
 
   const openTestStudio = (test?: TestTechnique, offre?: Offre) => {
-    const selectedOffre = offre || (test ? offres.find((o) => o.id === test.offreId) : null) || offres[0] || null;
+    const selectedOffre = offre || (test && test.offreId ? offres.find((o) => o.id === test.offreId) : null) || null;
     setStudioOffre(selectedOffre);
 
     if (test) {
@@ -215,10 +217,6 @@ export const CompanyDashboard: React.FC = () => {
   };
 
   const handleSaveStudioTest = async (publier: boolean) => {
-    if (!studioOffre) {
-      toast.warning('Veuillez sélectionner une offre d’emploi associée.');
-      return;
-    }
     const finalTitre = studioTitre.trim();
     if (!finalTitre) {
       toast.warning('Veuillez saisir un titre pour le test technique.');
@@ -270,7 +268,7 @@ export const CompanyDashboard: React.FC = () => {
     setSavingStudioTest(true);
     try {
       const payload = {
-        offreId: studioOffre.id,
+        offreId: studioOffre ? studioOffre.id : null,
         titre: finalTitre,
         description: studioDescription.trim(),
         dureeMinutes: Number(studioDuree),
@@ -281,19 +279,31 @@ export const CompanyDashboard: React.FC = () => {
         statut: publier ? 'PUBLIE' : 'BROUILLON',
       };
 
+      let savedTest: TestTechnique | null = null;
       if (editingTestId) {
-        await api.put(`/api/evaluations-tests/tests/${editingTestId}`, payload);
+        const res = await api.put(`/api/evaluations-tests/tests/${editingTestId}`, payload);
+        savedTest = res.data;
       } else {
-        await api.post('/api/evaluations-tests/tests', payload);
+        const res = await api.post('/api/evaluations-tests/tests', payload);
+        savedTest = res.data;
       }
 
       setStudioOpen(false);
       await loadCompanyData();
 
+      // If the Offer Modal is currently open with "Avec test", automatically select this newly published test!
+      if (showOfferModal && publier && savedTest?.id) {
+        setOfferForm((prev) => ({
+          ...prev,
+          hasTest: true,
+          testTechniqueId: String(savedTest!.id),
+        }));
+      }
+
       await showProfessionalSuccessModal(
         publier ? 'Test Technique Publié !' : 'Brouillon Enregistré',
         publier
-          ? `Le test « ${payload.titre} » (${cleanedQuestions.length} question(s)) est désormais disponible pour les candidats actifs sur « ${studioOffre.titre} ».`
+          ? `Le test « ${payload.titre} » (${cleanedQuestions.length} question(s)) est prêt et peut être sélectionné lors de la publication d'une offre.`
           : `Le test « ${payload.titre} » a été enregistré en brouillon.`
       );
     } catch (err: any) {
@@ -369,15 +379,17 @@ export const CompanyDashboard: React.FC = () => {
       description: '',
       missions: '',
       profilRecherche: '',
-      localisation: entreprise?.adresse || 'Paris, France',
+      localisation: entreprise?.adresse || '',
       modeTravail: 'Hybride',
       categorie: 'Ingénierie & Tech',
       typeContrat: 'CDI',
       niveauExperience: 'Confirmé (3–5 ans)',
-      competencesRequises: 'Java 21, Spring Boot, React, PostgreSQL',
-      salaire: '55000',
-      salaireMax: '68000',
+      competencesRequises: '',
+      salaire: '',
+      salaireMax: '',
       statut: 'ACTIVE',
+      hasTest: false,
+      testTechniqueId: '',
     });
     setShowOfferModal(true);
   };
@@ -398,6 +410,8 @@ export const CompanyDashboard: React.FC = () => {
       salaire: o.salaire ? String(o.salaire) : '',
       salaireMax: o.salaireMax ? String(o.salaireMax) : '',
       statut: o.statut,
+      hasTest: !!o.testTechniqueId,
+      testTechniqueId: o.testTechniqueId ? String(o.testTechniqueId) : '',
     });
     setShowOfferModal(true);
   };
@@ -445,11 +459,18 @@ export const CompanyDashboard: React.FC = () => {
         return;
       }
 
+      if (offerForm.hasTest && !offerForm.testTechniqueId) {
+        toast.warning('Veuillez d’abord créer et sélectionner un test technique publié, ou choisir « Sans test technique ».');
+        return;
+      }
+
+      const { hasTest, testTechniqueId, ...restOffer } = offerForm;
       const payload = {
-        ...offerForm,
+        ...restOffer,
         titre: offerForm.titre.trim(),
         salaire: salMin,
         salaireMax: salMax,
+        testTechniqueId: hasTest && testTechniqueId ? Number(testTechniqueId) : null,
       };
       if (editingOffer) {
         await api.put(`/api/offres/${editingOffer.id}`, payload);
@@ -974,6 +995,13 @@ export const CompanyDashboard: React.FC = () => {
                                 <i className="icon la la-map-marker"></i> {o.localisation} (
                                 {o.modeTravail || 'Hybride'}) · {o.categorie || 'Tech'}
                               </span>
+                              {o.testTechniqueTitre && (
+                                <div style={{ marginTop: '4px' }}>
+                                  <span style={{ fontSize: '11px', fontWeight: 700, color: '#4f46e5', background: '#eef2ff', padding: '2px 8px', borderRadius: '10px' }}>
+                                    📝 Test QCM : {o.testTechniqueTitre}
+                                  </span>
+                                </div>
+                              )}
                             </td>
                             <td className="applied">
                               <a
@@ -1297,13 +1325,7 @@ export const CompanyDashboard: React.FC = () => {
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (offres.length === 0) {
-                          toast.warning('Veuillez d’abord publier une offre d’emploi pour lui rattacher un test technique.');
-                          return;
-                        }
-                        openTestStudio(undefined, offres[0]);
-                      }}
+                      onClick={() => openTestStudio(undefined, undefined)}
                       className="theme-btn btn-style-one"
                       style={{ padding: '9px 18px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '8px', border: 'none', cursor: 'pointer' }}
                     >
@@ -1319,17 +1341,11 @@ export const CompanyDashboard: React.FC = () => {
                       <div style={{ fontSize: '42px', marginBottom: '10px' }}>📝</div>
                       <h5 style={{ fontWeight: 700, color: '#0f172a' }}>Aucun test technique n’est encore configuré</h5>
                       <p style={{ color: '#64748b', maxWidth: '520px', margin: '6px auto 16px', fontSize: '14px' }}>
-                        Créez un questionnaire QCM personnalisé pour évaluer vos candidats sur les compétences réelles de votre offre d’emploi.
+                        Créez vos questionnaires QCM dans votre bibliothèque. Vous pourrez ensuite les associer à n’importe quelle offre d’emploi lors de sa publication.
                       </p>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (offres.length > 0) {
-                            openTestStudio(undefined, offres[0]);
-                          } else {
-                            openNewOfferModal();
-                          }
-                        }}
+                        onClick={() => openTestStudio(undefined, undefined)}
                         className="theme-btn btn-style-one"
                         style={{ padding: '10px 22px', border: 'none', cursor: 'pointer' }}
                       >
@@ -1342,7 +1358,7 @@ export const CompanyDashboard: React.FC = () => {
                         <thead>
                           <tr>
                             <th>Titre du Test</th>
-                            <th>Offre d’emploi</th>
+                            <th>Offre(s) associée(s)</th>
                             <th>Questions</th>
                             <th>Durée & Seuil</th>
                             <th>Statut</th>
@@ -1354,6 +1370,7 @@ export const CompanyDashboard: React.FC = () => {
                         <tbody>
                           {testsTechniques.map((t) => {
                             const isPublie = t.publie ?? (t.statut === 'PUBLIE');
+                            const linkedOffers = offres.filter((o) => o.testTechniqueId === t.id || o.id === t.offreId);
                             return (
                               <tr key={t.id}>
                                 <td>
@@ -1365,7 +1382,15 @@ export const CompanyDashboard: React.FC = () => {
                                   )}
                                 </td>
                                 <td>
-                                  <span style={{ fontWeight: 600, color: '#1e293b' }}>{t.offreTitre}</span>
+                                  {linkedOffers.length > 0 ? (
+                                    <span style={{ fontWeight: 600, color: '#1e293b', fontSize: '13px' }}>
+                                      {linkedOffers.map((o) => o.titre).join(', ')}
+                                    </span>
+                                  ) : (
+                                    <span style={{ fontSize: '12px', color: '#64748b', fontStyle: 'italic' }}>
+                                      Bibliothèque (disponible)
+                                    </span>
+                                  )}
                                 </td>
                                 <td>
                                   <span style={{ fontWeight: 700, color: '#4f46e5', background: '#eef2ff', padding: '3px 8px', borderRadius: '8px', fontSize: '13px' }}>
@@ -2022,6 +2047,101 @@ export const CompanyDashboard: React.FC = () => {
                     }
                   />
                 </div>
+                <div className="form-group col-lg-12 col-md-12">
+                  <div
+                    style={{
+                      background: '#f8fafc',
+                      border: '1px solid #e2e8f0',
+                      borderRadius: '12px',
+                      padding: '16px',
+                    }}
+                  >
+                    <label style={{ fontWeight: 700, color: '#0f172a', marginBottom: '10px', display: 'block' }}>
+                      📝 Test technique QCM pour cette offre
+                    </label>
+                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginBottom: offerForm.hasTest ? '14px' : '0' }}>
+                      <button
+                        type="button"
+                        onClick={() => setOfferForm({ ...offerForm, hasTest: false, testTechniqueId: '' })}
+                        className={`theme-btn ${!offerForm.hasTest ? 'btn-style-one' : 'btn-style-three'}`}
+                        style={{ padding: '8px 16px', fontSize: '13px', border: 'none', cursor: 'pointer' }}
+                      >
+                        Sans test technique
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOfferForm({ ...offerForm, hasTest: true })}
+                        className={`theme-btn ${offerForm.hasTest ? 'btn-style-one' : 'btn-style-three'}`}
+                        style={{ padding: '8px 16px', fontSize: '13px', border: 'none', cursor: 'pointer' }}
+                      >
+                        Avec un test technique QCM
+                      </button>
+                    </div>
+
+                    {offerForm.hasTest && (() => {
+                      const publishedTests = testsTechniques.filter((t) => t.publie ?? (t.statut === 'PUBLIE'));
+                      if (publishedTests.length === 0) {
+                        return (
+                          <div
+                            style={{
+                              background: '#fffbeb',
+                              border: '1px solid #fde68a',
+                              borderRadius: '10px',
+                              padding: '14px',
+                              color: '#92400e',
+                              fontSize: '13px',
+                            }}
+                          >
+                            <div style={{ fontWeight: 700, marginBottom: '4px' }}>
+                              ⚠️ Votre liste de tests techniques publiés est vide.
+                            </div>
+                            <p style={{ margin: '0 0 10px', color: '#78350f', fontSize: '13px' }}>
+                              Vous devez d’abord créer et publier au moins un test technique QCM avant de pouvoir l’associer à cette offre.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => openTestStudio(undefined, undefined)}
+                              className="theme-btn btn-style-one"
+                              style={{ padding: '7px 14px', fontSize: '12px', border: 'none', cursor: 'pointer' }}
+                            >
+                              + Créer un test technique maintenant
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div>
+                          <label style={{ fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px', display: 'block' }}>
+                            Sélectionnez un test technique dans votre liste *
+                          </label>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                            <select
+                              required
+                              value={offerForm.testTechniqueId}
+                              onChange={(e) => setOfferForm({ ...offerForm, testTechniqueId: e.target.value })}
+                              style={{ flex: 1, minWidth: '220px' }}
+                            >
+                              <option value="">-- Choisissez un test QCM publié --</option>
+                              {publishedTests.map((t) => (
+                                <option key={t.id} value={String(t.id)}>
+                                  {t.titre} ({t.questions?.length || 0} question(s) · {t.dureeMinutes} min · Seuil {t.scoreMinimum}%)
+                                </option>
+                              ))}
+                            </select>
+                            <button
+                              type="button"
+                              onClick={() => openTestStudio(undefined, undefined)}
+                              className="theme-btn btn-style-three"
+                              style={{ padding: '9px 14px', fontSize: '12px', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' }}
+                            >
+                              + Nouveau test
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </div>
                 <div className="form-group col-lg-12 col-md-12" style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
                   <button
                     type="button"
@@ -2333,44 +2453,17 @@ export const CompanyDashboard: React.FC = () => {
                   marginBottom: '20px',
                 }}
               >
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '12px' }}>
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                      Offre d’emploi associée *
-                    </label>
-                    <select
-                      value={studioOffre?.id || ''}
-                      disabled={!!editingTestId}
-                      onChange={(e) => {
-                        const found = offres.find((o) => o.id === Number(e.target.value)) || null;
-                        setStudioOffre(found);
-                        if (found && !editingTestId) {
-                          setStudioTitre(`Test Technique - ${found.titre}`);
-                        }
-                      }}
-                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px' }}
-                    >
-                      <option value="">Sélectionnez une offre...</option>
-                      {offres.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.titre}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
-                      Titre du test *
-                    </label>
-                    <input
-                      type="text"
-                      value={studioTitre}
-                      onChange={(e) => setStudioTitre(e.target.value)}
-                      placeholder="Ex: Test Technique Java / React"
-                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px', boxSizing: 'border-box' }}
-                    />
-                  </div>
+                <div style={{ marginBottom: '12px' }}>
+                  <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                    Titre du test *
+                  </label>
+                  <input
+                    type="text"
+                    value={studioTitre}
+                    onChange={(e) => setStudioTitre(e.target.value)}
+                    placeholder="Ex: Test Technique Java / React"
+                    style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px', boxSizing: 'border-box' }}
+                  />
                 </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '14px' }}>

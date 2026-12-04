@@ -62,6 +62,10 @@ public class Offre {
     @Column(nullable = false, length = 40)
     private StatutOffre statut = StatutOffre.ACTIVE;
 
+    @ManyToOne(fetch = FetchType.EAGER)
+    @JoinColumn(name = "test_technique_id")
+    private TestTechnique testTechnique;
+
     public Offre() {}
 
     public Long getId() { return id; }
@@ -114,4 +118,7 @@ public class Offre {
 
     public StatutOffre getStatut() { return statut; }
     public void setStatut(StatutOffre statut) { this.statut = statut; }
+
+    public TestTechnique getTestTechnique() { return testTechnique; }
+    public void setTestTechnique(TestTechnique testTechnique) { this.testTechnique = testTechnique; }
 }
