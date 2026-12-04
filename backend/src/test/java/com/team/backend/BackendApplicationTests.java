@@ -410,6 +410,13 @@ class BackendApplicationTests {
                 .content(objectMapper.writeValueAsString(earlyInterview)))
             .andExpect(status().isCreated());
 
+        // 7b. Attempting to schedule a SECOND interview on the same candidature -> 409 CONFLICT
+        mockMvc.perform(post("/api/entretiens")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(earlyInterview)))
+            .andExpect(status().isConflict());
+
         // 8. Once in ENTRETIEN, GET /tests/offre/{id} for candidate returns empty list
         mockMvc.perform(get("/api/evaluations-tests/tests/offre/" + createdOfferId)
                 .header("Authorization", CANDIDAT_TOKEN))

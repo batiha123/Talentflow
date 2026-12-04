@@ -1133,6 +1133,7 @@ export const CompanyDashboard: React.FC = () => {
                   <div className="row">
                     {filteredCandidatures.map((c) => {
                       const candPassage = passagesTests.find((p) => p.candidatureId === c.id);
+                      const existingInterview = entretiens.find((ent) => ent.candidatureId === c.id);
                       const offerObj = offres.find((o) => o.id === c.offreId);
                       const hasRequiredTest =
                         !!offerObj?.testTechniqueId ||
@@ -1223,7 +1224,7 @@ export const CompanyDashboard: React.FC = () => {
                               )}
                               {c.statut !== 'ACCEPTEE' && c.statut !== 'REFUSEE' && c.statut !== 'RETIREE' ? (
                                 <>
-                                  {!waitingForTest && (
+                                  {!waitingForTest && !existingInterview && (
                                     <li>
                                       <button
                                         onClick={() => setScheduleTarget(c)}
@@ -2489,6 +2490,7 @@ export const CompanyDashboard: React.FC = () => {
                     (t) => t.offreId === selectedCandidateProfile.offreId && (t.publie ?? t.statut === 'PUBLIE')
                   );
                 const profileHasPassed = passagesTests.some((p) => p.candidatureId === selectedCandidateProfile.id);
+                const profileHasInterview = entretiens.some((ent) => ent.candidatureId === selectedCandidateProfile.id);
                 const profileWaitingTest = profileHasReqTest && !profileHasPassed;
                 if (
                   selectedCandidateProfile.statut === 'ACCEPTEE' ||
@@ -2496,6 +2498,25 @@ export const CompanyDashboard: React.FC = () => {
                   selectedCandidateProfile.statut === 'RETIREE'
                 ) {
                   return null;
+                }
+                if (profileHasInterview) {
+                  return (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        background: '#eff6ff',
+                        border: '1px solid #bfdbfe',
+                        color: '#1d4ed8',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      📅 Entretien déjà planifié pour cette candidature
+                    </span>
+                  );
                 }
                 if (profileWaitingTest) {
                   return (

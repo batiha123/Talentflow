@@ -138,14 +138,12 @@ public class EntretienController {
             );
         }
 
-        // Prevent duplicate active (PLANIFIE) interview for the same candidature
-        boolean alreadyPlanned = entretienRepository.findByCandidatureIdOrderByDateEntretienAsc(candApp.getId())
-            .stream()
-            .anyMatch(existing -> existing.getStatut() == StatutEntretien.PLANIFIE);
-        if (alreadyPlanned) {
+        // Strictly 1 interview allowed per candidature
+        boolean alreadyHasInterview = !entretienRepository.findByCandidatureIdOrderByDateEntretienAsc(candApp.getId()).isEmpty();
+        if (alreadyHasInterview) {
             throw new ApiException(
                 HttpStatus.CONFLICT,
-                "Un entretien est déjà planifié pour cette candidature. Modifiez ou annulez l'entretien existant avant d'en créer un autre."
+                "Un entretien a déjà été créé pour cette candidature (1 seul entretien autorisé par candidature)."
             );
         }
 
