@@ -111,7 +111,7 @@ export const CandidateDashboard: React.FC = () => {
       const testsMap: Record<number, TestTechnique> = {};
       await Promise.all(
         myApps
-          .filter((app) => !['RETIREE', 'REFUSEE', 'ACCEPTEE'].includes(app.statut))
+          .filter((app) => app.statut === 'EN_ATTENTE' || app.statut === 'EN_COURS_EXAMEN')
           .map(async (app) => {
             try {
               const testRes = await api.get(`/api/evaluations-tests/tests/offre/${app.offreId}`).catch(() => null);
@@ -129,8 +129,8 @@ export const CandidateDashboard: React.FC = () => {
 
   const handleStartTest = async (c: Candidature) => {
     const existingPassage = passagesTests.find((p) => p.candidatureId === c.id);
-    if (!existingPassage && ['RETIREE', 'REFUSEE', 'ACCEPTEE'].includes(c.statut)) {
-      toast.warning('Impossible de passer un test technique pour une candidature clôturée ou retirée.');
+    if (!existingPassage && c.statut !== 'EN_ATTENTE' && c.statut !== 'EN_COURS_EXAMEN') {
+      toast.warning('Le test technique ne peut être passé qu’avant la phase d’entretien.');
       return;
     }
 
@@ -652,6 +652,7 @@ export const CandidateDashboard: React.FC = () => {
                     const passage = Array.isArray(passagesTests) ? passagesTests.find((p) => p.candidatureId === app.id) : null;
                     const availableTest = availableTests[app.id];
                     const isClosed = ['RETIREE', 'REFUSEE', 'ACCEPTEE'].includes(app.statut);
+                    const canTakeTest = (app.statut === 'EN_ATTENTE' || app.statut === 'EN_COURS_EXAMEN') && !!availableTest;
                     return (
                       <tr key={app.id}>
                         <td>
@@ -668,7 +669,7 @@ export const CandidateDashboard: React.FC = () => {
                               💬 Note du recruteur : {app.noteRecruteur}
                             </div>
                           )}
-                          {(passage || (!isClosed && availableTest)) && (
+                          {(passage || canTakeTest) && (
                             <div style={{ marginTop: '8px' }}>
                               {passage ? (
                                 <span
@@ -831,8 +832,8 @@ export const CandidateDashboard: React.FC = () => {
                     {(() => {
                       const eligibleApps = (Array.isArray(candidatures) ? candidatures : []).filter((app) => {
                         const hasPublishedTest = !!availableTests[app.id];
-                        const isActiveApp = !['RETIREE', 'REFUSEE', 'ACCEPTEE'].includes(app.statut);
-                        return hasPublishedTest && isActiveApp;
+                        const isPreInterview = app.statut === 'EN_ATTENTE' || app.statut === 'EN_COURS_EXAMEN';
+                        return hasPublishedTest && isPreInterview;
                       });
                       return (
                         <>

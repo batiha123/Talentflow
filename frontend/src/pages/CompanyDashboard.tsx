@@ -1112,6 +1112,14 @@ export const CompanyDashboard: React.FC = () => {
                   <div className="row">
                     {filteredCandidatures.map((c) => {
                       const candPassage = passagesTests.find((p) => p.candidatureId === c.id);
+                      const offerObj = offres.find((o) => o.id === c.offreId);
+                      const hasRequiredTest =
+                        !!offerObj?.testTechniqueId ||
+                        testsTechniques.some((t) => t.offreId === c.offreId && (t.publie ?? t.statut === 'PUBLIE'));
+                      const waitingForTest =
+                        hasRequiredTest &&
+                        !candPassage &&
+                        (c.statut === 'EN_ATTENTE' || c.statut === 'EN_COURS_EXAMEN');
                       const cvHref = resolveFileUrl(c.cvUrlSpecifique || c.candidatCvUrl);
                       return (
                       <div key={c.id} className="candidate-block-three col-lg-12 col-md-12 col-sm-12">
@@ -1140,6 +1148,11 @@ export const CompanyDashboard: React.FC = () => {
                               {candPassage && (
                                 <li style={{ fontWeight: 700, color: candPassage.reussi ? '#059669' : '#dc2626' }}>
                                   📝 Test QCM : {candPassage.score}% ({candPassage.bonnesReponses}/{candPassage.totalQuestions})
+                                </li>
+                              )}
+                              {waitingForTest && (
+                                <li style={{ fontWeight: 700, color: '#b45309' }}>
+                                  ⏳ En attente du test QCM du candidat
                                 </li>
                               )}
                             </ul>
@@ -1189,15 +1202,17 @@ export const CompanyDashboard: React.FC = () => {
                               )}
                               {c.statut !== 'ACCEPTEE' && c.statut !== 'REFUSEE' && c.statut !== 'RETIREE' ? (
                                 <>
-                                  <li>
-                                    <button
-                                      onClick={() => setScheduleTarget(c)}
-                                      data-text="Planifier un entretien"
-                                      title="Planifier un entretien"
-                                    >
-                                      <span className="la la-calendar-plus"></span>
-                                    </button>
-                                  </li>
+                                  {!waitingForTest && (
+                                    <li>
+                                      <button
+                                        onClick={() => setScheduleTarget(c)}
+                                        data-text="Planifier un entretien"
+                                        title="Planifier un entretien"
+                                      >
+                                        <span className="la la-calendar-plus"></span>
+                                      </button>
+                                    </li>
+                                  )}
                                   {c.statut === 'EN_ATTENTE' && (
                                     <li>
                                       <button
@@ -1215,21 +1230,23 @@ export const CompanyDashboard: React.FC = () => {
                                       </button>
                                     </li>
                                   )}
-                                  <li>
-                                    <button
-                                      onClick={() =>
-                                        handleUpdateCandidatureStatus(
-                                          c.id,
-                                          'ACCEPTEE',
-                                          'Candidature retenue par notre équipe de recrutement.'
-                                        )
-                                      }
-                                      data-text="Accepter la candidature"
-                                      title="Accepter la candidature"
-                                    >
-                                      <span className="la la-check"></span>
-                                    </button>
-                                  </li>
+                                  {!waitingForTest && (
+                                    <li>
+                                      <button
+                                        onClick={() =>
+                                          handleUpdateCandidatureStatus(
+                                            c.id,
+                                            'ACCEPTEE',
+                                            'Candidature retenue par notre équipe de recrutement.'
+                                          )
+                                        }
+                                        data-text="Accepter la candidature"
+                                        title="Accepter la candidature"
+                                      >
+                                        <span className="la la-check"></span>
+                                      </button>
+                                    </li>
+                                  )}
                                   <li>
                                     <button
                                       onClick={() =>
@@ -2351,9 +2368,42 @@ export const CompanyDashboard: React.FC = () => {
                   Ouvrir le CV PDF
                 </a>
               )}
-              {selectedCandidateProfile.statut !== 'ACCEPTEE' &&
-                selectedCandidateProfile.statut !== 'REFUSEE' &&
-                selectedCandidateProfile.statut !== 'RETIREE' && (
+              {(() => {
+                const profileOffer = offres.find((o) => o.id === selectedCandidateProfile.offreId);
+                const profileHasReqTest =
+                  !!profileOffer?.testTechniqueId ||
+                  testsTechniques.some(
+                    (t) => t.offreId === selectedCandidateProfile.offreId && (t.publie ?? t.statut === 'PUBLIE')
+                  );
+                const profileHasPassed = passagesTests.some((p) => p.candidatureId === selectedCandidateProfile.id);
+                const profileWaitingTest = profileHasReqTest && !profileHasPassed;
+                if (
+                  selectedCandidateProfile.statut === 'ACCEPTEE' ||
+                  selectedCandidateProfile.statut === 'REFUSEE' ||
+                  selectedCandidateProfile.statut === 'RETIREE'
+                ) {
+                  return null;
+                }
+                if (profileWaitingTest) {
+                  return (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        padding: '8px 14px',
+                        borderRadius: '8px',
+                        background: '#fffbeb',
+                        border: '1px solid #fde68a',
+                        color: '#b45309',
+                        fontSize: '12px',
+                        fontWeight: 700,
+                      }}
+                    >
+                      ⏳ En attente du test QCM du candidat avant entretien
+                    </span>
+                  );
+                }
+                return (
                   <button
                     type="button"
                     onClick={() => {
@@ -2366,7 +2416,8 @@ export const CompanyDashboard: React.FC = () => {
                     <i className="la la-calendar-plus" style={{ marginRight: '6px' }}></i>
                     Planifier un entretien
                   </button>
-                )}
+                );
+              })()}
             </div>
           </div>
         </div>

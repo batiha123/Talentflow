@@ -9,6 +9,8 @@ import com.team.backend.repository.CandidatureRepository;
 import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.EntretienRepository;
 import com.team.backend.repository.OffreRepository;
+import com.team.backend.repository.PassageTestRepository;
+import com.team.backend.repository.TestTechniqueRepository;
 import com.team.backend.security.SecurityUtils;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -31,6 +33,8 @@ public class CandidatureController {
     private final EntrepriseRepository entrepriseRepository;
     private final EntretienRepository entretienRepository;
     private final OffreRepository offreRepository;
+    private final PassageTestRepository passageTestRepository;
+    private final TestTechniqueRepository testTechniqueRepository;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
 
@@ -40,6 +44,8 @@ public class CandidatureController {
         EntrepriseRepository entrepriseRepository,
         EntretienRepository entretienRepository,
         OffreRepository offreRepository,
+        PassageTestRepository passageTestRepository,
+        TestTechniqueRepository testTechniqueRepository,
         SecurityUtils securityUtils,
         DtoMapper mapper
     ) {
@@ -48,6 +54,8 @@ public class CandidatureController {
         this.entrepriseRepository = entrepriseRepository;
         this.entretienRepository = entretienRepository;
         this.offreRepository = offreRepository;
+        this.passageTestRepository = passageTestRepository;
+        this.testTechniqueRepository = testTechniqueRepository;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
     }
@@ -202,6 +210,19 @@ public class CandidatureController {
         }
 
         validateStatusTransition(c.getStatut(), req.statut(), u.getRole());
+
+        // Strict pipeline: cannot advance to ENTRETIEN or ACCEPTEE if offer requires a published QCM test not yet taken
+        if (req.statut() == StatutCandidature.ENTRETIEN || req.statut() == StatutCandidature.ACCEPTEE) {
+            Offre offre = c.getOffre();
+            boolean hasRequiredTest = (offre.getTestTechnique() != null && offre.getTestTechnique().isPublie())
+                || !testTechniqueRepository.findByOffreIdAndPublieTrueOrderByDateCreationDesc(offre.getId()).isEmpty();
+            if (hasRequiredTest && passageTestRepository.findByCandidatureIdOrderByDatePassageDesc(c.getId()).isEmpty()) {
+                throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Action impossible : le candidat doit d'abord passer le test technique QCM requis pour cette offre avant de passer en entretien ou d'être accepté."
+                );
+            }
+        }
 
         c.setStatut(req.statut());
         if (req.noteRecruteur() != null && u.getRole() != RoleUtilisateur.CANDIDAT) {

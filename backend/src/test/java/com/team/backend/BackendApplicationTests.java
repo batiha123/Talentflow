@@ -345,17 +345,75 @@ class BackendApplicationTests {
             null,
             createdTestId
         );
-        mockMvc.perform(post("/api/offres")
+        String offerResp = mockMvc.perform(post("/api/offres")
                 .header("Authorization", ENTREPRISE_TOKEN)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(offerWithTest)))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.testTechniqueId").value(createdTestId))
-            .andExpect(jsonPath("$.testTechniqueTitre").value("QCM Java Reusable"));
+            .andExpect(jsonPath("$.testTechniqueTitre").value("QCM Java Reusable"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+        Long createdOfferId = objectMapper.readTree(offerResp).get("id").asLong();
 
         // 3. Attempting to delete a test currently attached to an offer -> 409 CONFLICT
         mockMvc.perform(delete("/api/evaluations-tests/tests/" + createdTestId)
                 .header("Authorization", ENTREPRISE_TOKEN))
             .andExpect(status().isConflict());
+
+        // 4. Candidate applies to this offer
+        String appResp = mockMvc.perform(post("/api/candidatures")
+                .header("Authorization", CANDIDAT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CandidatureDTO.CreateRequest(createdOfferId, "Motivé", null))))
+            .andExpect(status().isCreated())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+        Long createdAppId = objectMapper.readTree(appResp).get("id").asLong();
+
+        // 5. Strict pipeline: Company CANNOT schedule interview or accept BEFORE candidate takes the QCM test -> 400
+        EntretienDTO.CreateRequest earlyInterview = new EntretienDTO.CreateRequest(
+            createdAppId, LocalDateTime.now().plusDays(2), "Visioconférence", "https://meet.jit.si/early", null
+        );
+        mockMvc.perform(post("/api/entretiens")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(earlyInterview)))
+            .andExpect(status().isBadRequest());
+
+        mockMvc.perform(patch("/api/candidatures/" + createdAppId + "/statut")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CandidatureDTO.UpdateStatutRequest(StatutCandidature.ACCEPTEE, "Trop tôt"))))
+            .andExpect(status().isBadRequest());
+
+        // 6. Candidate takes the QCM test -> 200 OK
+        mockMvc.perform(post("/api/evaluations-tests/tests/passer")
+                .header("Authorization", CANDIDAT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                    "testId", createdTestId,
+                    "candidatureId", createdAppId,
+                    "reponsesChoisies", java.util.List.of(0)
+                ))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.score").value(100))
+            .andExpect(jsonPath("$.reussi").value(true));
+
+        // 7. Now Company CAN schedule interview -> 201 CREATED
+        mockMvc.perform(post("/api/entretiens")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(earlyInterview)))
+            .andExpect(status().isCreated());
+
+        // 8. Once in ENTRETIEN, GET /tests/offre/{id} for candidate returns empty list
+        mockMvc.perform(get("/api/evaluations-tests/tests/offre/" + createdOfferId)
+                .header("Authorization", CANDIDAT_TOKEN))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$").isEmpty());
     }
 }

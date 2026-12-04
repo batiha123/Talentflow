@@ -8,6 +8,8 @@ import com.team.backend.repository.CandidatRepository;
 import com.team.backend.repository.CandidatureRepository;
 import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.EntretienRepository;
+import com.team.backend.repository.PassageTestRepository;
+import com.team.backend.repository.TestTechniqueRepository;
 import com.team.backend.security.SecurityUtils;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -26,6 +28,8 @@ public class EntretienController {
     private final CandidatureRepository candidatureRepository;
     private final CandidatRepository candidatRepository;
     private final EntrepriseRepository entrepriseRepository;
+    private final PassageTestRepository passageTestRepository;
+    private final TestTechniqueRepository testTechniqueRepository;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
 
@@ -34,6 +38,8 @@ public class EntretienController {
         CandidatureRepository candidatureRepository,
         CandidatRepository candidatRepository,
         EntrepriseRepository entrepriseRepository,
+        PassageTestRepository passageTestRepository,
+        TestTechniqueRepository testTechniqueRepository,
         SecurityUtils securityUtils,
         DtoMapper mapper
     ) {
@@ -41,6 +47,8 @@ public class EntretienController {
         this.candidatureRepository = candidatureRepository;
         this.candidatRepository = candidatRepository;
         this.entrepriseRepository = entrepriseRepository;
+        this.passageTestRepository = passageTestRepository;
+        this.testTechniqueRepository = testTechniqueRepository;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
     }
@@ -112,6 +120,16 @@ public class EntretienController {
         }
         if (offre.getDateExpiration() != null && offre.getDateExpiration().isBefore(LocalDate.now())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Impossible de planifier un entretien pour une offre expirée.");
+        }
+
+        // Strict pipeline: if the offer requires a published technical test, candidate must take it first
+        boolean hasRequiredTest = (offre.getTestTechnique() != null && offre.getTestTechnique().isPublie())
+            || !testTechniqueRepository.findByOffreIdAndPublieTrueOrderByDateCreationDesc(offre.getId()).isEmpty();
+        if (hasRequiredTest && passageTestRepository.findByCandidatureIdOrderByDatePassageDesc(candApp.getId()).isEmpty()) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Impossible de planifier un entretien : le candidat n'a pas encore passé le test technique QCM requis pour cette offre."
+            );
         }
 
         // Prevent duplicate active (PLANIFIE) interview for the same candidature

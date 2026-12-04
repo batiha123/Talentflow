@@ -136,7 +136,7 @@ public class TestEtEvaluationService {
             Optional<Candidature> appOpt = candidatureRepository.findByCandidatIdAndOffreId(cand.getId(), offreId);
             if (appOpt.isEmpty()) return Collections.emptyList();
             StatutCandidature st = appOpt.get().getStatut();
-            if (st == StatutCandidature.RETIREE || st == StatutCandidature.REFUSEE || st == StatutCandidature.ACCEPTEE) {
+            if (st != StatutCandidature.EN_ATTENTE && st != StatutCandidature.EN_COURS_EXAMEN) {
                 return Collections.emptyList();
             }
         }
@@ -195,10 +195,10 @@ public class TestEtEvaluationService {
                 .findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Vous devez avoir postulé à une offre associée à ce test."));
             boolean alreadyPassed = passageRepository.existsByTestIdAndCandidatureId(t.getId(), matchedApp.getId());
-            if (!alreadyPassed && (matchedApp.getStatut() == StatutCandidature.RETIREE ||
-                matchedApp.getStatut() == StatutCandidature.REFUSEE ||
-                matchedApp.getStatut() == StatutCandidature.ACCEPTEE)) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Ce test n'est plus accessible car votre candidature est clôturée.");
+            if (!alreadyPassed &&
+                matchedApp.getStatut() != StatutCandidature.EN_ATTENTE &&
+                matchedApp.getStatut() != StatutCandidature.EN_COURS_EXAMEN) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Ce test technique n'est plus accessible à ce stade de votre candidature.");
             }
         }
         return toDTO(t, includeAnswers);
@@ -438,12 +438,11 @@ public class TestEtEvaluationService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Cette candidature ne vous appartient pas.");
         }
 
-        if (candApp.getStatut() == StatutCandidature.REFUSEE ||
-            candApp.getStatut() == StatutCandidature.RETIREE ||
-            candApp.getStatut() == StatutCandidature.ACCEPTEE) {
+        if (candApp.getStatut() != StatutCandidature.EN_ATTENTE &&
+            candApp.getStatut() != StatutCandidature.EN_COURS_EXAMEN) {
             throw new ApiException(
                 HttpStatus.BAD_REQUEST,
-                "Impossible de passer le test pour une candidature déjà clôturée (" + candApp.getStatut().name() + ")."
+                "Le test technique ne peut être passé qu'avant la phase d'entretien (statut actuel : " + candApp.getStatut().name() + ")."
             );
         }
 
@@ -596,6 +595,18 @@ public class TestEtEvaluationService {
 
         // Enforce the exact same strict state machine as CandidatureController
         CandidatureController.validateStatusTransition(c.getStatut(), nouveauStatut, u.getRole());
+
+        if (nouveauStatut == StatutCandidature.ENTRETIEN || nouveauStatut == StatutCandidature.ACCEPTEE) {
+            Offre offre = c.getOffre();
+            boolean hasRequiredTest = (offre.getTestTechnique() != null && offre.getTestTechnique().isPublie())
+                || !testRepository.findByOffreIdAndPublieTrueOrderByDateCreationDesc(offre.getId()).isEmpty();
+            if (hasRequiredTest && passageRepository.findByCandidatureIdOrderByDatePassageDesc(c.getId()).isEmpty()) {
+                throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Action impossible : le candidat doit d'abord passer le test technique QCM requis pour cette offre."
+                );
+            }
+        }
 
         c.setStatut(nouveauStatut);
         if (req.commentaire() != null && !req.commentaire().isBlank()) {
