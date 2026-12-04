@@ -220,14 +220,42 @@ public class EmailVerificationService {
         );
     }
 
+    /**
+     * Best-effort transactional notification email (e.g., interview invitation or cancellation).
+     * Never throws so business actions still succeed even if email delivery is temporarily unavailable or unconfigured in dev.
+     */
+    public void sendNotificationEmailBestEffort(String toEmail, String subject, String htmlContent, String plainText) {
+        if (toEmail == null || toEmail.isBlank()) return;
+        try {
+            if (mailWebhookUrl != null && !mailWebhookUrl.isBlank()) {
+                sendViaWebhookRaw(toEmail.trim().toLowerCase(), subject, htmlContent, plainText);
+            } else if (brevoApiKey != null && !brevoApiKey.isBlank()) {
+                sendViaBrevo(toEmail.trim().toLowerCase(), subject, htmlContent);
+            } else if (resendApiKey != null && !resendApiKey.isBlank()) {
+                sendViaResend(toEmail.trim().toLowerCase(), subject, htmlContent);
+            }
+        } catch (Exception e) {
+            log.warn("Notification email skipped for {}: {}", toEmail, e.getMessage());
+        }
+    }
+
     private void sendViaWebhook(String toEmail, String subject, String htmlContent, String code) {
+        sendViaWebhookRaw(
+            toEmail,
+            subject,
+            htmlContent,
+            "Votre code de vérification TalentFlow est : " + code + " (valable 10 minutes)."
+        );
+    }
+
+    private void sendViaWebhookRaw(String toEmail, String subject, String htmlContent, String plainText) {
         try {
             Map<String, Object> body = Map.of(
                 "secret", mailWebhookSecret != null ? mailWebhookSecret.trim() : "",
                 "to", toEmail,
                 "subject", subject,
                 "html", htmlContent,
-                "text", "Votre code de vérification TalentFlow est : " + code + " (valable 10 minutes)."
+                "text", plainText != null ? plainText : ""
             );
             String json = objectMapper.writeValueAsString(body);
             HttpRequest request = HttpRequest.newBuilder()

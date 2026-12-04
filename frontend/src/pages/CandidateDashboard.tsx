@@ -17,7 +17,12 @@ import {
 } from '../components/SharedComponents';
 import { uploadDocumentOrLogo } from '../services/storageService';
 import { useLanguage } from '../contexts/LanguageContext';
-import { VisioconferenceModal } from '../components/VisioconferenceModal';
+import {
+  downloadInterviewIcs,
+  getGoogleMapsUrl,
+  getInterviewMode,
+  isHttpUrl,
+} from '../services/calendarService';
 
 const CANDIDATE_AVATARS = [
   '/images/resource/candidate-1.png',
@@ -74,7 +79,6 @@ export const CandidateDashboard: React.FC = () => {
   const [submittingTest, setSubmittingTest] = useState(false);
   const [testResult, setTestResult] = useState<PassageTest | null>(null);
   const [loadingTest, setLoadingTest] = useState<number | null>(null);
-  const [activeVisioEntretien, setActiveVisioEntretien] = useState<Entretien | null>(null);
   const [availableTests, setAvailableTests] = useState<Record<number, TestTechnique>>({});
 
   const [profileForm, setProfileForm] = useState({
@@ -1041,7 +1045,11 @@ export const CandidateDashboard: React.FC = () => {
               <p>Aucun entretien planifié pour le moment.</p>
             ) : (
               <div className="row">
-                {(Array.isArray(entretiens) ? entretiens : []).map((ent) => (
+                {(Array.isArray(entretiens) ? entretiens : []).map((ent) => {
+                  const mode = getInterviewMode(ent.typeEntretien);
+                  const hasUrl = isHttpUrl(ent.lienOuLieu);
+                  const isActiveInterview = ent.statut === 'PLANIFIE';
+                  return (
                   <div key={ent.id} className="col-lg-6 col-md-12" style={{ marginBottom: '20px' }}>
                     <div
                       style={{
@@ -1049,6 +1057,7 @@ export const CandidateDashboard: React.FC = () => {
                         borderRadius: '12px',
                         padding: '25px',
                         background: '#ffffff',
+                        opacity: ent.statut === 'ANNULE' ? 0.72 : 1,
                       }}
                     >
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
@@ -1087,24 +1096,34 @@ export const CandidateDashboard: React.FC = () => {
                             gap: '8px',
                           }}
                         >
-                          <div>
+                          <div style={{ flex: 1, minWidth: '180px' }}>
                             <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 700, color: '#1d4ed8' }}>
-                              🔗 Lien de Visioconférence fourni par le recruteur
+                              {mode === 'video'
+                                ? '🔗 Lien de visioconférence'
+                                : mode === 'onsite'
+                                ? '📍 Adresse du rendez-vous'
+                                : '📞 Numéro de téléphone'}
                             </div>
-                            <a
-                              href={ent.lienOuLieu}
-                              target="_blank"
-                              rel="noreferrer"
-                              style={{ color: '#2563eb', fontWeight: 600, fontSize: '13px', wordBreak: 'break-all' }}
-                            >
-                              {ent.lienOuLieu}
-                            </a>
+                            {hasUrl ? (
+                              <a
+                                href={ent.lienOuLieu}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ color: '#2563eb', fontWeight: 600, fontSize: '13px', wordBreak: 'break-all' }}
+                              >
+                                {ent.lienOuLieu}
+                              </a>
+                            ) : (
+                              <span style={{ color: '#1e293b', fontWeight: 600, fontSize: '13px' }}>
+                                {ent.lienOuLieu}
+                              </span>
+                            )}
                           </div>
                           <button
                             type="button"
                             onClick={() => {
                               navigator.clipboard.writeText(ent.lienOuLieu || '');
-                              toast.success('Lien de visioconférence copié !');
+                              toast.success('Copié dans le presse-papier !');
                             }}
                             style={{
                               background: '#ffffff',
@@ -1133,35 +1152,60 @@ export const CandidateDashboard: React.FC = () => {
                             border: '1px solid #e2e8f0',
                           }}
                         >
-                          <strong>Instructions de l'entreprise :</strong> {ent.commentaire}
+                          <strong>Instructions de l’entreprise :</strong> {ent.commentaire}
                         </p>
                       )}
 
-                      <div style={{ marginTop: '14px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => setActiveVisioEntretien(ent)}
-                          className="theme-btn btn-style-one"
-                          style={{ padding: '8px 18px', fontSize: '13px', border: 'none', cursor: 'pointer' }}
-                        >
-                          <i className="la la-video" style={{ marginRight: '6px' }}></i>
-                          {lang === 'ar' ? 'الانضمام إلى المقابلة المرئية' : 'Rejoindre la visioconférence'}
-                        </button>
-                        {ent.lienOuLieu && ent.lienOuLieu.startsWith('http') && (
-                          <a
-                            href={ent.lienOuLieu}
-                            target="_blank"
-                            rel="noreferrer"
+                      {isActiveInterview && (
+                        <div style={{ marginTop: '14px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                          {mode === 'video' && hasUrl && (
+                            <a
+                              href={ent.lienOuLieu}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="theme-btn btn-style-one"
+                              style={{ padding: '8px 18px', fontSize: '13px', textDecoration: 'none' }}
+                            >
+                              <i className="la la-video" style={{ marginRight: '6px' }}></i>
+                              Rejoindre la visioconférence ↗
+                            </a>
+                          )}
+                          {mode === 'onsite' && ent.lienOuLieu && (
+                            <a
+                              href={getGoogleMapsUrl(ent.lienOuLieu)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="theme-btn btn-style-one"
+                              style={{ padding: '8px 18px', fontSize: '13px', textDecoration: 'none' }}
+                            >
+                              <i className="la la-map-marker" style={{ marginRight: '6px' }}></i>
+                              Voir sur Google Maps ↗
+                            </a>
+                          )}
+                          {mode === 'phone' && ent.lienOuLieu && (
+                            <a
+                              href={`tel:${ent.lienOuLieu}`}
+                              className="theme-btn btn-style-one"
+                              style={{ padding: '8px 18px', fontSize: '13px', textDecoration: 'none' }}
+                            >
+                              <i className="la la-phone" style={{ marginRight: '6px' }}></i>
+                              Appeler ({ent.lienOuLieu})
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => downloadInterviewIcs(ent)}
                             className="theme-btn btn-style-three"
-                            style={{ padding: '8px 18px', fontSize: '13px', textDecoration: 'none' }}
+                            style={{ padding: '8px 16px', fontSize: '13px', border: 'none', cursor: 'pointer' }}
                           >
-                            Ouvrir dans un nouvel onglet ↗
-                          </a>
-                        )}
-                      </div>
+                            📅 Ajouter au calendrier (.ics)
+                          </button>
+                        </div>
+                      )}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1877,14 +1921,6 @@ export const CandidateDashboard: React.FC = () => {
           </div>
         </div>
       )}
-
-      <VisioconferenceModal
-        open={!!activeVisioEntretien}
-        entretien={activeVisioEntretien}
-        onClose={() => setActiveVisioEntretien(null)}
-        userRole="CANDIDAT"
-        userName={user?.nom || 'Mohamed Gomri'}
-      />
     </DashboardLayout>
   );
 };

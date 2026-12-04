@@ -22,7 +22,13 @@ import { DashboardLayout } from '../layouts/MainLayouts';
 import { KpiCard, StatusBadge, formatSalaryRange } from '../components/SharedComponents';
 import { uploadDocumentOrLogo } from '../services/storageService';
 import { useLanguage } from '../contexts/LanguageContext';
-import { VisioconferenceModal } from '../components/VisioconferenceModal';
+import {
+  downloadInterviewIcs,
+  generateFreeMeetingUrl,
+  getGoogleMapsUrl,
+  getInterviewMode,
+  isHttpUrl,
+} from '../services/calendarService';
 
 export const CompanyDashboard: React.FC = () => {
   const { user, entreprise, loading, refreshProfile } = useAuth();
@@ -59,8 +65,6 @@ export const CompanyDashboard: React.FC = () => {
 
   const [filterOfferId, setFilterOfferId] = useState<string>('ALL');
   const [filterAppStatus, setFilterAppStatus] = useState<string>('EN_ATTENTE');
-
-  const [activeVisioEntretien, setActiveVisioEntretien] = useState<Entretien | null>(null);
 
   // --- ÉDITEUR MANUEL DE TEST TECHNIQUE (QCM) ---
   const [studioOpen, setStudioOpen] = useState(false);
@@ -557,51 +561,62 @@ export const CompanyDashboard: React.FC = () => {
         return;
       }
 
+      const mode = getInterviewMode(interviewForm.typeEntretien);
+      const cleanLocation = interviewForm.lienOuLieu.trim();
+      if (!cleanLocation) {
+        toast.warning(
+          mode === 'video'
+            ? 'Veuillez coller un lien de visioconférence ou cliquer sur « Générer un lien vidéo gratuit ».'
+            : mode === 'onsite'
+            ? 'Veuillez saisir l’adresse du lieu de l’entretien.'
+            : 'Veuillez saisir le numéro de téléphone pour l’entretien.'
+        );
+        return;
+      }
+      if (mode === 'video' && !isHttpUrl(cleanLocation)) {
+        toast.warning('Le lien de visioconférence doit commencer par https:// (ex: Google Meet, Zoom, Teams ou lien généré).');
+        return;
+      }
+
       await api.post('/api/entretiens', {
         candidatureId: scheduleTarget.id,
         dateEntretien: formattedDate,
         typeEntretien: interviewForm.typeEntretien,
-        lienOuLieu: interviewForm.lienOuLieu,
-        commentaire: interviewForm.commentaire,
+        lienOuLieu: cleanLocation,
+        commentaire: interviewForm.commentaire.trim(),
       });
 
-      // Synchronisation : Enregistrement de notification locale pour le candidat
-      try {
-        const notif = {
-          id: Date.now(),
-          candidatId: scheduleTarget.candidatId,
-          titrePoste: scheduleTarget.offreTitre,
-          nomEntreprise: entreprise?.nomEntreprise || 'Entreprise Recruteur',
-          date: formattedDate,
-          lien: interviewForm.lienOuLieu,
-          commentaire: interviewForm.commentaire,
-          timestamp: new Date().toISOString(),
-        };
-        const allNotifs = JSON.parse(localStorage.getItem('talentflow_interview_notifications') || '[]');
-        allNotifs.unshift(notif);
-        localStorage.setItem('talentflow_interview_notifications', JSON.stringify(allNotifs));
-        window.dispatchEvent(new CustomEvent('new_interview_notification', { detail: notif }));
-      } catch {}
-
+      const targetName = scheduleTarget.candidatNom;
+      const targetOffer = scheduleTarget.offreTitre;
       setScheduleTarget(null);
+      setInterviewForm({
+        dateEntretien: '',
+        typeEntretien: 'Visioconférence',
+        lienOuLieu: '',
+        commentaire: '',
+      });
       await loadCompanyData();
 
       await Swal.fire({
         icon: 'success',
-        title: 'Entretien planifié & Candidat notifié !',
+        title: 'Entretien planifié & Invitation envoyée !',
         html: `
           <div style="text-align: left; font-size: 14px; line-height: 1.6;">
-            <p>L’entretien a été planifié avec <strong>${scheduleTarget.candidatNom}</strong> pour le poste de <strong>${scheduleTarget.offreTitre}</strong>.</p>
+            <p>L’entretien a été planifié avec <strong>${targetName}</strong> pour le poste de <strong>${targetOffer}</strong>.</p>
             <div style="background: #f1f5f9; padding: 14px; border-radius: 10px; margin: 12px 0; border: 1px solid #e2e8f0;">
-              <div>📅 <strong>Date et heure :</strong> ${new Date(formattedDate).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}</div>
-              <div style="margin-top: 6px;">💻 <strong>Lien visioconférence :</strong> <a href="${interviewForm.lienOuLieu}" target="_blank" style="color:#1967d2; font-weight: 600; word-break: break-all;">${interviewForm.lienOuLieu}</a></div>
+              <div>📅 <strong>Date :</strong> ${new Date(formattedDate).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}</div>
+              <div style="margin-top: 6px;">📍 <strong>${interviewForm.typeEntretien} :</strong> ${
+                isHttpUrl(cleanLocation)
+                  ? `<a href="${cleanLocation}" target="_blank" style="color:#1967d2; font-weight: 600; word-break: break-all;">${cleanLocation}</a>`
+                  : cleanLocation
+              }</div>
             </div>
             <p style="color: #059669; font-weight: 600; margin: 0;">
-              ✓ Notification reçue par le candidat avec le lien direct de la réunion.
+              ✓ Le candidat a été notifié par e-mail et dans son espace personnel.
             </p>
           </div>
         `,
-        confirmButtonText: 'Terminer',
+        confirmButtonText: 'Fermer',
         confirmButtonColor: '#1967d2',
       });
     } catch (err: any) {
@@ -619,21 +634,27 @@ export const CompanyDashboard: React.FC = () => {
     }
   };
 
-  // Modifier le lien de réunion d'un entretien et notifier le candidat
+  // Modifier le lien ou lieu d'un entretien et notifier le candidat par e-mail
   const handleEditInterviewMeetingLink = async (ent: Entretien) => {
+    const mode = getInterviewMode(ent.typeEntretien);
     const { value: nouveauLien, isConfirmed } = await Swal.fire({
-      title: 'Lien de Visioconférence',
-      text: `Modifier ou envoyer le lien de réunion pour ${ent.candidatNom} :`,
-      input: 'url',
-      inputValue: ent.lienOuLieu || 'https://meet.google.com/new',
-      inputPlaceholder: 'https://meet.google.com/... ou https://meet.jit.si/...',
+      title: mode === 'video' ? 'Lien de visioconférence' : mode === 'onsite' ? 'Adresse de l’entretien' : 'Numéro de téléphone',
+      text: `Mettre à jour les informations de réunion pour ${ent.candidatNom} :`,
+      input: mode === 'video' ? 'url' : 'text',
+      inputValue: ent.lienOuLieu || '',
+      inputPlaceholder:
+        mode === 'video'
+          ? 'https://meet.google.com/... ou https://zoom.us/...'
+          : mode === 'onsite'
+          ? 'Adresse complète du bureau'
+          : '+216 ...',
       showCancelButton: true,
-      confirmButtonText: '🚀 Mettre à jour & Notifier le candidat',
+      confirmButtonText: 'Enregistrer & Notifier',
       cancelButtonText: 'Annuler',
       confirmButtonColor: '#1967d2',
       inputValidator: (value) => {
         if (!value || !value.trim()) {
-          return 'Le lien de visioconférence est requis.';
+          return 'Ce champ est obligatoire.';
         }
         return null;
       },
@@ -643,10 +664,10 @@ export const CompanyDashboard: React.FC = () => {
 
     try {
       await api.patch(`/api/entretiens/${ent.id}`, { lienOuLieu: nouveauLien.trim() });
-      toast.success('Lien de visioconférence synchronisé ! Le candidat a été notifié.');
+      toast.success('Informations de l’entretien mises à jour ! Le candidat a été notifié.');
       await loadCompanyData();
-    } catch {
-      toast.error('Erreur lors de la mise à jour du lien.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Erreur lors de la mise à jour.');
     }
   };
 
@@ -1638,7 +1659,10 @@ export const CompanyDashboard: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody>
-                        {entretiens.map((ent) => (
+                        {entretiens.map((ent) => {
+                          const mode = getInterviewMode(ent.typeEntretien);
+                          const hasUrl = isHttpUrl(ent.lienOuLieu);
+                          return (
                           <tr key={ent.id}>
                             <td>
                               <h6>{ent.candidatNom}</h6>
@@ -1653,30 +1677,72 @@ export const CompanyDashboard: React.FC = () => {
                             <td>
                               <strong>{ent.typeEntretien || 'Visioconférence'}</strong>
                               <div style={{ marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveVisioEntretien(ent)}
-                                  className="theme-btn btn-style-one"
-                                  style={{ padding: '4px 10px', fontSize: '11px', border: 'none', cursor: 'pointer' }}
-                                >
-                                  <i className="la la-video" style={{ marginRight: '4px' }}></i>
-                                  {lang === 'ar' ? 'الانضمام للمقابلة' : 'Rejoindre la visio'}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleEditInterviewMeetingLink(ent)}
-                                  className="theme-btn btn-style-three"
-                                  style={{ padding: '4px 10px', fontSize: '11px', cursor: 'pointer' }}
-                                  title="Modifier ou envoyer le lien de visioconférence au candidat"
-                                >
-                                  🔗 Lien visio
-                                </button>
-                              </div>
-                              {ent.lienOuLieu && (
-                                <div style={{ fontSize: '11px', color: '#1967d2', marginTop: '4px', wordBreak: 'break-all' }}>
-                                  <a href={ent.lienOuLieu} target="_blank" rel="noreferrer">
-                                    {ent.lienOuLieu}
+                                {mode === 'video' && hasUrl && ent.statut === 'PLANIFIE' && (
+                                  <a
+                                    href={ent.lienOuLieu}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="theme-btn btn-style-one"
+                                    style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
+                                  >
+                                    <i className="la la-video" style={{ marginRight: '4px' }}></i>
+                                    Rejoindre ↗
                                   </a>
+                                )}
+                                {mode === 'onsite' && ent.lienOuLieu && (
+                                  <a
+                                    href={getGoogleMapsUrl(ent.lienOuLieu)}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="theme-btn btn-style-three"
+                                    style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
+                                  >
+                                    📍 Google Maps ↗
+                                  </a>
+                                )}
+                                {mode === 'phone' && ent.lienOuLieu && (
+                                  <a
+                                    href={`tel:${ent.lienOuLieu}`}
+                                    className="theme-btn btn-style-three"
+                                    style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
+                                  >
+                                    📞 {ent.lienOuLieu}
+                                  </a>
+                                )}
+                                {ent.lienOuLieu && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard.writeText(ent.lienOuLieu || '');
+                                      toast.success('Copié dans le presse-papier !');
+                                    }}
+                                    className="theme-btn btn-style-three"
+                                    style={{ padding: '4px 10px', fontSize: '11px', cursor: 'pointer', border: 'none' }}
+                                  >
+                                    📋 Copier
+                                  </button>
+                                )}
+                                {ent.statut === 'PLANIFIE' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => downloadInterviewIcs(ent)}
+                                    className="theme-btn btn-style-three"
+                                    style={{ padding: '4px 10px', fontSize: '11px', cursor: 'pointer', border: 'none' }}
+                                    title="Ajouter à Google Calendar / Outlook (.ics)"
+                                  >
+                                    📅 .ics
+                                  </button>
+                                )}
+                              </div>
+                              {ent.lienOuLieu && mode !== 'phone' && (
+                                <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px', wordBreak: 'break-all' }}>
+                                  {hasUrl ? (
+                                    <a href={ent.lienOuLieu} target="_blank" rel="noreferrer" style={{ color: '#1967d2' }}>
+                                      {ent.lienOuLieu}
+                                    </a>
+                                  ) : (
+                                    <span>📍 {ent.lienOuLieu}</span>
+                                  )}
                                 </div>
                               )}
                               {ent.commentaire && (
@@ -1695,8 +1761,8 @@ export const CompanyDashboard: React.FC = () => {
                                     <li>
                                       <button
                                         onClick={() => handleEditInterviewMeetingLink(ent)}
-                                        data-text="Envoyer / Modifier lien réunion"
-                                        title="Envoyer / Modifier lien réunion"
+                                        data-text="Modifier le lien / lieu"
+                                        title="Modifier le lien / lieu"
                                       >
                                         <span className="la la-link"></span>
                                       </button>
@@ -1728,7 +1794,8 @@ export const CompanyDashboard: React.FC = () => {
                               )}
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -2200,25 +2267,71 @@ export const CompanyDashboard: React.FC = () => {
                 />
               </div>
               <div className="form-group">
-                <label>Modalité / Type d’entretien</label>
-                <input
-                  type="text"
+                <label>Modalité d’entretien *</label>
+                <select
                   value={interviewForm.typeEntretien}
                   onChange={(e) =>
-                    setInterviewForm({ ...interviewForm, typeEntretien: e.target.value })
+                    setInterviewForm({
+                      ...interviewForm,
+                      typeEntretien: e.target.value,
+                      lienOuLieu: '',
+                    })
                   }
-                />
+                >
+                  <option value="Visioconférence">Visioconférence (Google Meet / Zoom / Teams / Salle gratuite)</option>
+                  <option value="Présentiel (Sur site)">Présentiel (Dans nos locaux)</option>
+                  <option value="Entretien téléphonique">Entretien téléphonique</option>
+                </select>
               </div>
-              <div className="form-group">
-                <label>Lien de visioconférence ou adresse</label>
-                <input
-                  type="text"
-                  value={interviewForm.lienOuLieu}
-                  onChange={(e) =>
-                    setInterviewForm({ ...interviewForm, lienOuLieu: e.target.value })
-                  }
-                />
-              </div>
+              {(() => {
+                const mode = getInterviewMode(interviewForm.typeEntretien);
+                return (
+                  <div className="form-group">
+                    <label>
+                      {mode === 'video'
+                        ? 'Lien de visioconférence *'
+                        : mode === 'onsite'
+                        ? 'Adresse exacte du rendez-vous *'
+                        : 'Numéro de téléphone *'}
+                    </label>
+                    <input
+                      type={mode === 'video' ? 'url' : 'text'}
+                      required
+                      value={interviewForm.lienOuLieu}
+                      onChange={(e) =>
+                        setInterviewForm({ ...interviewForm, lienOuLieu: e.target.value })
+                      }
+                      placeholder={
+                        mode === 'video'
+                          ? 'https://meet.google.com/... ou https://zoom.us/...'
+                          : mode === 'onsite'
+                          ? 'Ex: 15 Avenue Habib Bourguiba, Sousse'
+                          : 'Ex: +216 73 000 000'
+                      }
+                    />
+                    {mode === 'video' && (
+                      <div style={{ marginTop: '8px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setInterviewForm((prev) => ({
+                              ...prev,
+                              lienOuLieu: generateFreeMeetingUrl(scheduleTarget.offreTitre),
+                            }))
+                          }
+                          className="theme-btn btn-style-three"
+                          style={{ padding: '6px 12px', fontSize: '12px', border: 'none', cursor: 'pointer' }}
+                        >
+                          ⚡ Générer un lien vidéo gratuit (sans inscription)
+                        </button>
+                        <span style={{ fontSize: '11px', color: '#64748b' }}>
+                          Ou collez votre lien Google Meet / Zoom / Teams.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="form-group">
                 <label>Commentaire / Instructions</label>
                 <textarea
@@ -2991,14 +3104,6 @@ export const CompanyDashboard: React.FC = () => {
           </div>
         </div>
       )}
-
-      <VisioconferenceModal
-        open={!!activeVisioEntretien}
-        entretien={activeVisioEntretien}
-        onClose={() => setActiveVisioEntretien(null)}
-        userRole="ENTREPRISE"
-        userName={entreprise?.nomEntreprise || user?.nom || 'Recruteur'}
-      />
     </DashboardLayout>
   );
 };

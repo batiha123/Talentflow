@@ -11,6 +11,7 @@ import com.team.backend.repository.EntretienRepository;
 import com.team.backend.repository.PassageTestRepository;
 import com.team.backend.repository.TestTechniqueRepository;
 import com.team.backend.security.SecurityUtils;
+import com.team.backend.service.EmailVerificationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,7 +19,9 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 
 @RestController
 @RequestMapping("/api/entretiens")
@@ -30,6 +33,7 @@ public class EntretienController {
     private final EntrepriseRepository entrepriseRepository;
     private final PassageTestRepository passageTestRepository;
     private final TestTechniqueRepository testTechniqueRepository;
+    private final EmailVerificationService emailService;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
 
@@ -40,6 +44,7 @@ public class EntretienController {
         EntrepriseRepository entrepriseRepository,
         PassageTestRepository passageTestRepository,
         TestTechniqueRepository testTechniqueRepository,
+        EmailVerificationService emailService,
         SecurityUtils securityUtils,
         DtoMapper mapper
     ) {
@@ -49,6 +54,7 @@ public class EntretienController {
         this.entrepriseRepository = entrepriseRepository;
         this.passageTestRepository = passageTestRepository;
         this.testTechniqueRepository = testTechniqueRepository;
+        this.emailService = emailService;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
     }
@@ -158,6 +164,7 @@ public class EntretienController {
         entretien.setCommentaire(req.commentaire() != null ? req.commentaire().trim() : null);
 
         entretien = entretienRepository.save(entretien);
+        notifyCandidateInterviewEmail(entretien, false);
         return mapper.toEntretienDTO(entretien);
     }
 
@@ -206,6 +213,64 @@ public class EntretienController {
         }
 
         entretien = entretienRepository.save(entretien);
+        if (req.statut() == StatutEntretien.ANNULE) {
+            notifyCandidateInterviewEmail(entretien, true);
+        } else if (req.dateEntretien() != null || req.lienOuLieu() != null) {
+            notifyCandidateInterviewEmail(entretien, false);
+        }
         return mapper.toEntretienDTO(entretien);
+    }
+
+    private void notifyCandidateInterviewEmail(Entretien ent, boolean cancelled) {
+        try {
+            Candidature app = ent.getCandidature();
+            if (app == null || app.getCandidat() == null || app.getCandidat().getUtilisateur() == null) return;
+            String toEmail = app.getCandidat().getUtilisateur().getEmail();
+            String candName = app.getCandidat().getUtilisateur().getNom();
+            String jobTitle = app.getOffre() != null ? app.getOffre().getTitre() : "Poste";
+            String companyName = (app.getOffre() != null && app.getOffre().getEntreprise() != null)
+                ? app.getOffre().getEntreprise().getNomEntreprise()
+                : "Entreprise";
+            String dateStr = ent.getDateEntretien()
+                .format(DateTimeFormatter.ofPattern("EEEE dd MMMM yyyy 'à' HH:mm", Locale.FRENCH));
+
+            String subject = cancelled
+                ? "TalentFlow — Entretien annulé (" + jobTitle + ")"
+                : "TalentFlow — Invitation à un entretien (" + jobTitle + ")";
+
+            String linkBlock = "";
+            if (!cancelled && ent.getLienOuLieu() != null && !ent.getLienOuLieu().isBlank()) {
+                String val = ent.getLienOuLieu().trim();
+                linkBlock = val.startsWith("http://") || val.startsWith("https://")
+                    ? "<p style=\"margin:14px 0;\"><a href=\"" + val + "\" style=\"background:#1967d2;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;\">Rejoindre la visioconférence</a><br/><span style=\"font-size:12px;color:#64748b;\">" + val + "</span></p>"
+                    : "<p style=\"margin:10px 0;\"><strong>Lieu / Contact :</strong> " + val + "</p>";
+            }
+            String noteBlock = (ent.getCommentaire() != null && !ent.getCommentaire().isBlank())
+                ? "<p style=\"background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;\"><strong>Instructions :</strong> " + ent.getCommentaire() + "</p>"
+                : "";
+
+            String html = "<div style=\"font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
+                + "<h2 style=\"color:" + (cancelled ? "#dc2626" : "#1967d2") + ";margin-top:0;\">"
+                + (cancelled ? "Entretien annulé" : "Invitation à un entretien")
+                + "</h2>"
+                + "<p>Bonjour <strong>" + candName + "</strong>,</p>"
+                + "<p>" + (cancelled
+                    ? "L'entreprise <strong>" + companyName + "</strong> a annulé votre entretien pour le poste <strong>" + jobTitle + "</strong> prévu le <strong>" + dateStr + "</strong>."
+                    : "L'entreprise <strong>" + companyName + "</strong> vous invite à un entretien pour le poste <strong>" + jobTitle + "</strong>.")
+                + "</p>"
+                + (!cancelled
+                    ? "<p><strong>Date :</strong> " + dateStr + "<br/><strong>Modalité :</strong> " + (ent.getTypeEntretien() != null ? ent.getTypeEntretien() : "Visioconférence") + "</p>"
+                    : "")
+                + linkBlock
+                + noteBlock
+                + "<p style=\"color:#64748b;font-size:12px;margin-top:18px;\">Connectez-vous à votre espace candidat TalentFlow pour consulter tous les détails.</p>"
+                + "</div>";
+
+            String plain = cancelled
+                ? "Bonjour " + candName + ", votre entretien avec " + companyName + " pour " + jobTitle + " prévu le " + dateStr + " a été annulé."
+                : "Bonjour " + candName + ", " + companyName + " vous invite à un entretien pour " + jobTitle + " le " + dateStr + " (" + ent.getTypeEntretien() + "). " + (ent.getLienOuLieu() != null ? "Lien/Lieu : " + ent.getLienOuLieu() : "");
+
+            emailService.sendNotificationEmailBestEffort(toEmail, subject, html, plain);
+        } catch (Exception ignored) {}
     }
 }
