@@ -34,6 +34,7 @@ export const AuthPage: React.FC = () => {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [nom, setNom] = useState('');
   const [telephone, setTelephone] = useState('');
   const [nomEntreprise, setNomEntreprise] = useState('');
@@ -43,12 +44,10 @@ export const AuthPage: React.FC = () => {
   const [photoUrl, setPhotoUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
 
-  // Email OTP verification state for registration
+  // 2-step registration flow: 'form' -> 'verify'
+  const [registerStep, setRegisterStep] = useState<'form' | 'verify'>('form');
   const [verificationCode, setVerificationCode] = useState('');
-  const [codeSent, setCodeSent] = useState(false);
-  const [emailVerified, setEmailVerified] = useState(false);
   const [sendingCode, setSendingCode] = useState(false);
-  const [verifyingCode, setVerifyingCode] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const { loginWithEmail, registerUser, sendVerificationCode, verifyEmailCode } = useAuth();
@@ -85,6 +84,7 @@ export const AuthPage: React.FC = () => {
 
   useEffect(() => {
     setMode(searchParams.get('mode') === 'register' ? 'register' : 'login');
+    setRegisterStep('form');
     if (searchParams.get('role') === 'ENTREPRISE') {
       setRole('ENTREPRISE');
     } else if (searchParams.get('role') === 'CANDIDAT') {
@@ -98,67 +98,73 @@ export const AuthPage: React.FC = () => {
     else navigate('/candidat');
   };
 
-  const handleEmailChange = (val: string) => {
-    setEmail(val);
-    if (emailVerified || codeSent) {
-      setEmailVerified(false);
-      setCodeSent(false);
-      setVerificationCode('');
-    }
+  const switchMode = (nextMode: 'login' | 'register') => {
+    setMode(nextMode);
+    setRegisterStep('form');
+    setVerificationCode('');
   };
 
-  const handleSendCode = async () => {
+  const handleResendCode = async () => {
     const clean = email.trim().toLowerCase();
-    if (!clean || !clean.includes('@')) {
-      toast.warning('Veuillez saisir une adresse e-mail valide avant d’envoyer le code.');
-      return;
-    }
+    if (!clean) return;
     setSendingCode(true);
     try {
       await sendVerificationCode(clean);
-      setCodeSent(true);
-      setEmailVerified(false);
       setResendCooldown(30);
-      toast.success('Code de vérification à 6 chiffres envoyé à votre adresse e-mail.');
+      setVerificationCode('');
+      toast.success('Un nouveau code à 6 chiffres a été envoyé à votre adresse e-mail.');
     } catch (err: any) {
       await showProfessionalErrorModal(
         'Envoi du code impossible',
         err,
-        'Impossible d’envoyer le code de vérification.'
+        'Impossible de renvoyer le code de vérification.'
       );
     } finally {
       setSendingCode(false);
     }
   };
 
-  const handleVerifyCode = async () => {
-    if (!/^\d{6}$/.test(verificationCode.trim())) {
+  const handleVerifyAndRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = verificationCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
       toast.warning('Veuillez saisir le code exact à 6 chiffres reçu par e-mail.');
       return;
     }
-    setVerifyingCode(true);
+    setLoading(true);
     try {
-      await verifyEmailCode(email, verificationCode);
-      setEmailVerified(true);
-      toast.success('Adresse e-mail vérifiée ! Vous pouvez maintenant finaliser votre inscription.');
+      await verifyEmailCode(email, cleanCode);
+      const u = await registerUser({
+        nom,
+        email,
+        password,
+        verificationCode: cleanCode,
+        telephone,
+        role,
+        nomEntreprise: role === 'ENTREPRISE' ? nomEntreprise : undefined,
+        secteur: role === 'ENTREPRISE' ? secteur || undefined : undefined,
+        titreProfil: role === 'CANDIDAT' ? titreProfil || undefined : undefined,
+        logoUrl: role === 'ENTREPRISE' ? logoUrl || undefined : undefined,
+        photoUrl: role === 'CANDIDAT' ? photoUrl || undefined : undefined,
+      });
+      await showProfessionalSuccessModal(
+        'Compte vérifié et créé !',
+        `Bienvenue ${u.nom} ! Votre espace ${u.role} est prêt.`
+      );
+      redirectByRole(u.role);
     } catch (err: any) {
-      setEmailVerified(false);
       await showProfessionalErrorModal(
-        'Code invalide',
+        'Vérification échouée',
         err,
         'Le code saisi est incorrect ou expiré.'
       );
     } finally {
-      setVerifyingCode(false);
+      setLoading(false);
     }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (mode === 'register' && !emailVerified) {
-      toast.warning('Veuillez d’abord vérifier votre adresse e-mail avec le code à 6 chiffres.');
-      return;
-    }
     setLoading(true);
     try {
       if (mode === 'login') {
@@ -169,30 +175,39 @@ export const AuthPage: React.FC = () => {
         );
         redirectByRole(u.role);
       } else {
-        const u = await registerUser({
-          nom,
-          email,
-          password,
-          verificationCode,
-          telephone,
-          role,
-          nomEntreprise: role === 'ENTREPRISE' ? nomEntreprise : undefined,
-          secteur: role === 'ENTREPRISE' ? secteur || undefined : undefined,
-          titreProfil: role === 'CANDIDAT' ? titreProfil || undefined : undefined,
-          logoUrl: role === 'ENTREPRISE' ? logoUrl || undefined : undefined,
-          photoUrl: role === 'CANDIDAT' ? photoUrl || undefined : undefined,
-        });
-        await showProfessionalSuccessModal(
-          'Compte créé avec succès !',
-          `Votre espace ${u.role} est prêt, ${u.nom}.`
-        );
-        redirectByRole(u.role);
+        // Step 1 of registration: validate fields, check unique email & send 6-digit code
+        const cleanEmail = email.trim().toLowerCase();
+        if (nom.trim().length < 2) {
+          toast.warning('Le nom complet doit contenir au moins 2 caractères.');
+          return;
+        }
+        if (role === 'ENTREPRISE' && !nomEntreprise.trim()) {
+          toast.warning('Le nom de l’entreprise est obligatoire.');
+          return;
+        }
+        if (password.length < 6) {
+          toast.warning('Le mot de passe doit contenir au moins 6 caractères.');
+          return;
+        }
+        if (password !== confirmPassword) {
+          toast.warning('Les deux mots de passe ne correspondent pas.');
+          return;
+        }
+
+        await sendVerificationCode(cleanEmail);
+        setEmail(cleanEmail);
+        setVerificationCode('');
+        setResendCooldown(30);
+        setRegisterStep('verify');
+        toast.success(`Code de vérification envoyé à ${cleanEmail}.`);
       }
     } catch (err: any) {
       await showProfessionalErrorModal(
-        mode === 'login' ? 'Connexion impossible' : 'Inscription incomplète',
+        mode === 'login' ? 'Connexion impossible' : 'Inscription impossible',
         err,
-        'Veuillez vérifier votre adresse e-mail et votre mot de passe.'
+        mode === 'login'
+          ? 'Veuillez vérifier votre adresse e-mail et votre mot de passe.'
+          : 'Impossible de continuer l’inscription avec cette adresse e-mail.'
       );
     } finally {
       setLoading(false);
@@ -214,14 +229,18 @@ export const AuthPage: React.FC = () => {
             >
               <div className="form-inner">
                 <h3>
-                  {mode === 'login' ? 'Connexion à TalentFlow' : 'Créer un compte sur TalentFlow'}
+                  {mode === 'login'
+                    ? 'Connexion à TalentFlow'
+                    : registerStep === 'verify'
+                    ? 'Vérifiez votre adresse e-mail'
+                    : 'Créer un compte sur TalentFlow'}
                 </h3>
 
                 {/* Switch Login / Register */}
                 <div style={{ display: 'flex', gap: '10px', marginBottom: '25px' }}>
                   <button
                     type="button"
-                    onClick={() => setMode('login')}
+                    onClick={() => switchMode('login')}
                     className={`theme-btn ${
                       mode === 'login' ? 'btn-style-one' : 'btn-style-three'
                     }`}
@@ -230,7 +249,7 @@ export const AuthPage: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setMode('register')}
+                    onClick={() => switchMode('register')}
                     className={`theme-btn ${
                       mode === 'register' ? 'btn-style-one' : 'btn-style-three'
                     }`}
@@ -239,6 +258,118 @@ export const AuthPage: React.FC = () => {
                   </button>
                 </div>
 
+                {mode === 'register' && registerStep === 'verify' ? (
+                  <form onSubmit={handleVerifyAndRegister}>
+                    <div
+                      style={{
+                        background: '#eff6ff',
+                        border: '1px solid #bfdbfe',
+                        borderRadius: '12px',
+                        padding: '20px',
+                        marginBottom: '22px',
+                      }}
+                    >
+                      <div style={{ fontSize: '12px', fontWeight: 700, color: '#2563eb', textTransform: 'uppercase', letterSpacing: '0.6px', marginBottom: '6px' }}>
+                        Étape 2 / 2 — Validation de l’e-mail
+                      </div>
+                      <p style={{ margin: 0, color: '#1e293b', fontSize: '14px', lineHeight: 1.6 }}>
+                        Nous avons envoyé un code à <strong>6 chiffres</strong> à{' '}
+                        <strong style={{ color: '#1967d2' }}>{email}</strong>.
+                        <br />
+                        Saisissez-le ci-dessous pour finaliser la création de votre compte{' '}
+                        <strong>{role === 'ENTREPRISE' ? 'Entreprise' : 'Candidat'}</strong>.
+                      </p>
+                    </div>
+
+                    <div className="form-group">
+                      <label>Code de vérification (6 chiffres) *</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        autoFocus
+                        required
+                        maxLength={6}
+                        value={verificationCode}
+                        onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                        placeholder="000000"
+                        style={{
+                          textAlign: 'center',
+                          fontSize: '26px',
+                          fontWeight: 800,
+                          letterSpacing: '10px',
+                          padding: '14px',
+                        }}
+                      />
+                    </div>
+
+                    <div className="form-group">
+                      <button
+                        className="theme-btn btn-style-one"
+                        type="submit"
+                        disabled={loading || verificationCode.length !== 6}
+                        style={{
+                          width: '100%',
+                          opacity: loading || verificationCode.length !== 6 ? 0.65 : 1,
+                          cursor: loading || verificationCode.length !== 6 ? 'not-allowed' : 'pointer',
+                        }}
+                      >
+                        {loading ? 'Création du compte...' : 'Confirmer et créer mon compte'}
+                      </button>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '10px',
+                        marginTop: '12px',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setRegisterStep('form');
+                          setVerificationCode('');
+                        }}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: '#64748b',
+                          fontSize: '13px',
+                          fontWeight: 600,
+                          cursor: 'pointer',
+                          padding: 0,
+                        }}
+                      >
+                        ← Modifier mes informations / e-mail
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleResendCode}
+                        disabled={sendingCode || resendCooldown > 0}
+                        style={{
+                          background: 'none',
+                          border: 'none',
+                          color: resendCooldown > 0 ? '#94a3b8' : '#1967d2',
+                          fontSize: '13px',
+                          fontWeight: 700,
+                          cursor: sendingCode || resendCooldown > 0 ? 'not-allowed' : 'pointer',
+                          padding: 0,
+                        }}
+                      >
+                        {sendingCode
+                          ? 'Envoi...'
+                          : resendCooldown > 0
+                          ? `Renvoyer le code (${resendCooldown}s)`
+                          : 'Renvoyer le code'}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <>
                 {mode === 'register' && (
                   <div style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
                     <button
@@ -452,91 +583,14 @@ export const AuthPage: React.FC = () => {
 
                   <div className="form-group">
                     <label>Adresse e-mail *</label>
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                      <input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => handleEmailChange(e.target.value)}
-                        placeholder="exemple@domaine.fr"
-                        style={{ flex: 1, minWidth: '200px' }}
-                      />
-                      {mode === 'register' && (
-                        <button
-                          type="button"
-                          onClick={handleSendCode}
-                          disabled={sendingCode || resendCooldown > 0 || !email.trim()}
-                          className="theme-btn btn-style-three"
-                          style={{
-                            padding: '10px 16px',
-                            fontSize: '13px',
-                            fontWeight: 700,
-                            whiteSpace: 'nowrap',
-                            cursor: sendingCode || resendCooldown > 0 ? 'not-allowed' : 'pointer',
-                          }}
-                        >
-                          {sendingCode
-                            ? 'Envoi...'
-                            : resendCooldown > 0
-                            ? `Renvoyer (${resendCooldown}s)`
-                            : codeSent
-                            ? 'Renvoyer le code'
-                            : 'Envoyer le code'}
-                        </button>
-                      )}
-                    </div>
+                    <input
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="exemple@domaine.fr"
+                    />
                   </div>
-
-                  {mode === 'register' && codeSent && (
-                    <div
-                      className="form-group"
-                      style={{
-                        background: emailVerified ? '#f0fdf4' : '#eff6ff',
-                        border: `1px solid ${emailVerified ? '#86efac' : '#93c5fd'}`,
-                        borderRadius: '10px',
-                        padding: '14px',
-                        marginBottom: '20px',
-                      }}
-                    >
-                      <label style={{ fontWeight: 700, color: emailVerified ? '#15803d' : '#1e40af', marginBottom: '8px', display: 'block' }}>
-                        {emailVerified
-                          ? '✓ Adresse e-mail vérifiée'
-                          : 'Code de vérification reçu par e-mail (6 chiffres) *'}
-                      </label>
-                      {!emailVerified && (
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            maxLength={6}
-                            value={verificationCode}
-                            onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                            placeholder="Ex: 482910"
-                            style={{
-                              flex: 1,
-                              minWidth: '160px',
-                              letterSpacing: '4px',
-                              fontWeight: 700,
-                              background: '#ffffff',
-                            }}
-                          />
-                          <button
-                            type="button"
-                            onClick={handleVerifyCode}
-                            disabled={verifyingCode || verificationCode.length !== 6}
-                            className="theme-btn btn-style-one"
-                            style={{
-                              padding: '10px 18px',
-                              fontSize: '13px',
-                              cursor: verifyingCode || verificationCode.length !== 6 ? 'not-allowed' : 'pointer',
-                            }}
-                          >
-                            {verifyingCode ? 'Vérification...' : 'Vérifier le code'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
 
                   <div className="form-group">
                     <label>Mot de passe *</label>
@@ -550,27 +604,43 @@ export const AuthPage: React.FC = () => {
                     />
                   </div>
 
+                  {mode === 'register' && (
+                    <div className="form-group">
+                      <label>Confirmer le mot de passe *</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Retapez votre mot de passe"
+                      />
+                    </div>
+                  )}
+
                   <div className="form-group">
                     <button
                       className="theme-btn btn-style-one"
                       type="submit"
-                      disabled={loading || (mode === 'register' && !emailVerified)}
+                      disabled={loading}
                       style={{
                         width: '100%',
-                        opacity: loading || (mode === 'register' && !emailVerified) ? 0.65 : 1,
-                        cursor: loading || (mode === 'register' && !emailVerified) ? 'not-allowed' : 'pointer',
+                        opacity: loading ? 0.65 : 1,
+                        cursor: loading ? 'not-allowed' : 'pointer',
                       }}
                     >
                       {loading
-                        ? 'Chargement...'
+                        ? mode === 'login'
+                          ? 'Connexion...'
+                          : 'Envoi du code de vérification...'
                         : mode === 'login'
                         ? 'Se connecter'
-                        : emailVerified
-                        ? 'Créer mon compte'
-                        : 'Vérifiez votre e-mail pour créer le compte'}
+                        : 'Créer mon compte'}
                     </button>
                   </div>
                 </form>
+                  </>
+                )}
               </div>
             </div>
           </div>
