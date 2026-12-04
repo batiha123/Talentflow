@@ -22,6 +22,8 @@ public record UtilisateurDTO(
         String firebaseUid,
         @NotBlank(message = "Le nom est obligatoire") String nom,
         @NotBlank(message = "L'email est obligatoire") @Email(message = "Email invalide") String email,
+        String password,
+        String verificationCode,
         String telephone,
         RoleUtilisateur role,
         String nomEntreprise,

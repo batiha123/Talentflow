@@ -16,18 +16,23 @@ import com.team.backend.repository.OffreRepository;
 import com.team.backend.repository.UtilisateurRepository;
 import com.team.backend.security.AuthenticatedUser;
 import com.team.backend.security.SecurityUtils;
+import com.team.backend.service.EmailVerificationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/users")
 public class UtilisateurController {
+
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
 
     private final UtilisateurRepository utilisateurRepository;
     private final CandidatRepository candidatRepository;
@@ -35,6 +40,8 @@ public class UtilisateurController {
     private final OffreRepository offreRepository;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
+    private final EmailVerificationService emailVerificationService;
+    private final PasswordEncoder passwordEncoder;
 
     public UtilisateurController(
         UtilisateurRepository utilisateurRepository,
@@ -42,7 +49,9 @@ public class UtilisateurController {
         EntrepriseRepository entrepriseRepository,
         OffreRepository offreRepository,
         SecurityUtils securityUtils,
-        DtoMapper mapper
+        DtoMapper mapper,
+        EmailVerificationService emailVerificationService,
+        PasswordEncoder passwordEncoder
     ) {
         this.utilisateurRepository = utilisateurRepository;
         this.candidatRepository = candidatRepository;
@@ -50,6 +59,8 @@ public class UtilisateurController {
         this.offreRepository = offreRepository;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
+        this.emailVerificationService = emailVerificationService;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @GetMapping("/me")
@@ -61,102 +72,102 @@ public class UtilisateurController {
 
     @PostMapping("/sync")
     @Transactional
+    @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> syncUser(@Valid @RequestBody UtilisateurDTO.SyncRequest req) {
+        String cleanEmail = req.email().trim().toLowerCase();
+        String cleanNom = req.nom().trim();
+
+        if (!EMAIL_PATTERN.matcher(cleanEmail).matches()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'adresse e-mail invalide.");
+        }
+        if (cleanNom.length() < 2) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom doit contenir au moins 2 caractères.");
+        }
+
+        // Email is the unique account ID — never allow overwriting an existing user on registration
+        if (utilisateurRepository.findByEmail(cleanEmail).isPresent()) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Un compte existe déjà avec cette adresse e-mail. Veuillez vous connecter."
+            );
+        }
+
+        // Require password (at least 6 characters)
+        if (req.password() == null || req.password().length() < 6) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le mot de passe doit contenir au moins 6 caractères.");
+        }
+
+        // Require verified 6-digit OTP email verification code before creating account
+        emailVerificationService.consumeVerifiedCode(cleanEmail, req.verificationCode());
+
         AuthenticatedUser principal = null;
         try {
             principal = securityUtils.getCurrentPrincipal();
         } catch (Exception ignored) {}
 
         String uid = (req.firebaseUid() != null && !req.firebaseUid().isBlank())
-            ? req.firebaseUid()
+            ? req.firebaseUid().trim()
             : (principal != null && principal.firebaseUid() != null
                 ? principal.firebaseUid()
-                : "uid-" + req.email().replaceAll("[^a-zA-Z0-9]", "-") + "-" + (System.currentTimeMillis() % 100000));
+                : "uid-" + cleanEmail.replaceAll("[^a-zA-Z0-9]", "-") + "-" + System.currentTimeMillis());
 
-        Optional<Utilisateur> existing = utilisateurRepository.findByFirebaseUid(uid);
-        if (existing.isEmpty()) {
-            existing = utilisateurRepository.findByEmail(req.email());
+        if (utilisateurRepository.findByFirebaseUid(uid).isPresent()) {
+            uid = "uid-" + cleanEmail.replaceAll("[^a-zA-Z0-9]", "-") + "-" + System.currentTimeMillis();
         }
 
-        Utilisateur u;
-        if (existing.isPresent()) {
-            u = existing.get();
-            if (!u.isActif()) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Votre compte a été désactivé par l'administrateur.");
-            }
-            u.setFirebaseUid(uid);
-            if (req.nom() != null && !req.nom().isBlank()) {
-                u.setNom(req.nom());
-            }
-            if (req.telephone() != null && !req.telephone().isBlank()) {
-                u.setTelephone(req.telephone());
-            }
-            u = utilisateurRepository.save(u);
-        } else {
-            // Never allow self-assigning ADMIN from frontend registration
-            RoleUtilisateur assignedRole = (req.role() == RoleUtilisateur.ENTREPRISE)
-                ? RoleUtilisateur.ENTREPRISE
-                : RoleUtilisateur.CANDIDAT;
+        // Never allow self-assigning ADMIN from public registration
+        RoleUtilisateur assignedRole = (req.role() == RoleUtilisateur.ENTREPRISE)
+            ? RoleUtilisateur.ENTREPRISE
+            : RoleUtilisateur.CANDIDAT;
 
-            u = new Utilisateur(uid, req.nom(), req.email(), req.telephone(), assignedRole);
-            u = utilisateurRepository.save(u);
-
-            if (assignedRole == RoleUtilisateur.CANDIDAT) {
-                Candidat c = new Candidat(
-                    u,
-                    req.titreProfil() != null && !req.titreProfil().isBlank() ? req.titreProfil() : "Candidat TalentFlow",
-                    "Paris, France",
-                    "React, TypeScript, Java"
-                );
-                if (req.photoUrl() != null && !req.photoUrl().isBlank()) {
-                    c.setPhotoUrl(req.photoUrl());
-                }
-                candidatRepository.save(c);
-            } else {
-                String companyName = (req.nomEntreprise() != null && !req.nomEntreprise().isBlank())
-                    ? req.nomEntreprise()
-                    : req.nom();
-                Entreprise e = new Entreprise(
-                    u,
-                    companyName,
-                    req.secteur() != null ? req.secteur() : "Technologie & SaaS",
-                    "Entreprise partenaire sur TalentFlow.",
-                    "Paris, France"
-                );
-                if (req.logoUrl() != null && !req.logoUrl().isBlank()) {
-                    e.setLogoUrl(req.logoUrl());
-                }
-                entrepriseRepository.save(e);
-            }
+        if (assignedRole == RoleUtilisateur.ENTREPRISE && (req.nomEntreprise() == null || req.nomEntreprise().isBlank())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom de l'entreprise est obligatoire.");
         }
 
-        // Ensure role profile record exists and update photo / logo if provided
-        final Utilisateur targetUser = u;
-        if (targetUser.getRole() == RoleUtilisateur.CANDIDAT) {
-            Candidat c = candidatRepository.findByUtilisateurId(targetUser.getId()).orElseGet(() -> {
-                Candidat newC = new Candidat(targetUser, "Profil Candidat", "France", "");
-                return candidatRepository.save(newC);
-            });
+        Utilisateur u = new Utilisateur(
+            uid,
+            cleanNom,
+            cleanEmail,
+            req.telephone() != null ? req.telephone().trim() : null,
+            assignedRole
+        );
+        u.setPasswordHash(passwordEncoder.encode(req.password()));
+        u.setEmailVerifie(true);
+        u = utilisateurRepository.save(u);
+
+        if (assignedRole == RoleUtilisateur.CANDIDAT) {
+            Candidat c = new Candidat(
+                u,
+                req.titreProfil() != null && !req.titreProfil().isBlank() ? req.titreProfil().trim() : "",
+                "",
+                ""
+            );
             if (req.photoUrl() != null && !req.photoUrl().isBlank()) {
-                c.setPhotoUrl(req.photoUrl());
-                candidatRepository.save(c);
+                c.setPhotoUrl(req.photoUrl().trim());
             }
-        } else if (targetUser.getRole() == RoleUtilisateur.ENTREPRISE) {
-            Entreprise e = entrepriseRepository.findByUtilisateurId(targetUser.getId()).orElseGet(() -> {
-                Entreprise newE = new Entreprise(targetUser, targetUser.getNom(), "Technologie", "", "France");
-                return entrepriseRepository.save(newE);
-            });
+            candidatRepository.save(c);
+        } else {
+            Entreprise e = new Entreprise(
+                u,
+                req.nomEntreprise().trim(),
+                req.secteur() != null && !req.secteur().isBlank() ? req.secteur().trim() : "",
+                "",
+                ""
+            );
             if (req.logoUrl() != null && !req.logoUrl().isBlank()) {
-                e.setLogoUrl(req.logoUrl());
-                entrepriseRepository.save(e);
+                e.setLogoUrl(req.logoUrl().trim());
             }
+            entrepriseRepository.save(e);
         }
 
-        return buildUserResponse(targetUser);
+        Map<String, Object> response = buildUserResponse(u);
+        response.put("token", "dev-token:" + u.getFirebaseUid() + ":" + u.getEmail() + ":" + u.getNom());
+        return response;
     }
 
     @PostMapping("/register")
     @Transactional
+    @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> registerUser(@Valid @RequestBody UtilisateurDTO.SyncRequest req) {
         return syncUser(req);
     }
@@ -165,36 +176,46 @@ public class UtilisateurController {
     @Transactional
     public Map<String, Object> updateMe(@Valid @RequestBody UtilisateurDTO.UpdateUserRequest req) {
         Utilisateur u = securityUtils.getCurrentUtilisateur();
-        u.setNom(req.nom());
-        if (req.email() != null && !req.email().isBlank() && !req.email().equalsIgnoreCase(u.getEmail())) {
-            Optional<Utilisateur> other = utilisateurRepository.findByEmail(req.email().trim().toLowerCase());
-            if (other.isEmpty() || other.get().getId().equals(u.getId())) {
-                u.setEmail(req.email().trim().toLowerCase());
+        String cleanNom = req.nom().trim();
+        if (cleanNom.length() < 2) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom doit contenir au moins 2 caractères.");
+        }
+        u.setNom(cleanNom);
+
+        if (req.email() != null && !req.email().isBlank() && !req.email().trim().equalsIgnoreCase(u.getEmail())) {
+            String newEmail = req.email().trim().toLowerCase();
+            if (!EMAIL_PATTERN.matcher(newEmail).matches()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'adresse e-mail invalide.");
             }
+            Optional<Utilisateur> other = utilisateurRepository.findByEmail(newEmail);
+            if (other.isPresent() && !other.get().getId().equals(u.getId())) {
+                throw new ApiException(HttpStatus.CONFLICT, "Cette adresse e-mail est déjà utilisée par un autre compte.");
+            }
+            u.setEmail(newEmail);
         }
         if (req.telephone() != null) {
-            u.setTelephone(req.telephone());
+            u.setTelephone(req.telephone().trim());
         }
         final Utilisateur savedUser = utilisateurRepository.save(u);
 
         if (savedUser.getRole() == RoleUtilisateur.CANDIDAT) {
             Candidat c = candidatRepository.findByUtilisateurId(savedUser.getId())
-                .orElseGet(() -> new Candidat(savedUser, "Ingénieur Logiciel", "Paris, France", "Java, React"));
-            if (req.titreProfil() != null && !req.titreProfil().isBlank()) c.setTitreProfil(req.titreProfil());
-            if (req.adresse() != null && !req.adresse().isBlank()) c.setAdresse(req.adresse());
-            if (req.competences() != null && !req.competences().isBlank()) c.setCompetences(req.competences());
-            if (req.bio() != null && !req.bio().isBlank()) c.setBio(req.bio());
-            if (req.photoUrl() != null && !req.photoUrl().isBlank()) c.setPhotoUrl(req.photoUrl());
+                .orElseGet(() -> new Candidat(savedUser, "", "", ""));
+            if (req.titreProfil() != null) c.setTitreProfil(req.titreProfil().trim());
+            if (req.adresse() != null) c.setAdresse(req.adresse().trim());
+            if (req.competences() != null) c.setCompetences(req.competences().trim());
+            if (req.bio() != null) c.setBio(req.bio().trim());
+            if (req.photoUrl() != null && !req.photoUrl().isBlank()) c.setPhotoUrl(req.photoUrl().trim());
             candidatRepository.save(c);
         } else if (savedUser.getRole() == RoleUtilisateur.ENTREPRISE) {
             Entreprise e = entrepriseRepository.findByUtilisateurId(savedUser.getId())
-                .orElseGet(() -> new Entreprise(savedUser, savedUser.getNom(), "Technologie & Cloud", "", "Paris, France"));
-            if (req.nomEntreprise() != null && !req.nomEntreprise().isBlank()) e.setNomEntreprise(req.nomEntreprise());
-            if (req.secteur() != null && !req.secteur().isBlank()) e.setSecteur(req.secteur());
-            if (req.adresse() != null && !req.adresse().isBlank()) e.setAdresse(req.adresse());
-            if (req.siteWeb() != null && !req.siteWeb().isBlank()) e.setSiteWeb(req.siteWeb());
-            if (req.description() != null && !req.description().isBlank()) e.setDescription(req.description());
-            if (req.logoUrl() != null && !req.logoUrl().isBlank()) e.setLogoUrl(req.logoUrl());
+                .orElseGet(() -> new Entreprise(savedUser, savedUser.getNom(), "", "", ""));
+            if (req.nomEntreprise() != null && !req.nomEntreprise().isBlank()) e.setNomEntreprise(req.nomEntreprise().trim());
+            if (req.secteur() != null) e.setSecteur(req.secteur().trim());
+            if (req.adresse() != null) e.setAdresse(req.adresse().trim());
+            if (req.siteWeb() != null) e.setSiteWeb(req.siteWeb().trim());
+            if (req.description() != null) e.setDescription(req.description().trim());
+            if (req.logoUrl() != null && !req.logoUrl().isBlank()) e.setLogoUrl(req.logoUrl().trim());
             entrepriseRepository.save(e);
         }
 

@@ -25,10 +25,15 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/offres")
 public class OffreController {
+
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
+        "datePublication", "salaire", "salaireMax", "titre", "localisation", "id"
+    );
 
     private final OffreRepository offreRepository;
     private final EntrepriseRepository entrepriseRepository;
@@ -64,10 +69,13 @@ public class OffreController {
         @RequestParam(defaultValue = "datePublication") String sortBy,
         @RequestParam(defaultValue = "desc") String sortDir
     ) {
+        int safePage = Math.max(0, page);
+        int safeSize = Math.max(1, Math.min(100, size));
+        String safeSortBy = ALLOWED_SORT_FIELDS.contains(sortBy) ? sortBy : "datePublication";
         Sort sort = sortDir.equalsIgnoreCase("asc")
-            ? Sort.by(sortBy).ascending()
-            : Sort.by(sortBy).descending();
-        Pageable pageable = PageRequest.of(page, size, sort);
+            ? Sort.by(safeSortBy).ascending()
+            : Sort.by(safeSortBy).descending();
+        Pageable pageable = PageRequest.of(safePage, safeSize, sort);
 
         return offreRepository.searchOffres(statut, keyword, localisation, typeContrat, categorie, salaireMin, pageable)
             .map(o -> mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId())));
@@ -103,17 +111,7 @@ public class OffreController {
         Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId())
             .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "Veuillez d'abord configurer votre profil entreprise."));
 
-        // Contrôle anti-doublon : interdire d'ajouter deux fois la même offre
-        if (req.titre() != null) {
-            String titreNormalise = req.titre().trim();
-            boolean exists = offreRepository.findByEntrepriseIdOrderByDatePublicationDesc(e.getId()).stream()
-                .anyMatch(existing -> existing.getTitre() != null &&
-                    existing.getTitre().trim().equalsIgnoreCase(titreNormalise) &&
-                    (existing.getStatut() == StatutOffre.ACTIVE || existing.getStatut() == StatutOffre.BROUILLON));
-            if (exists) {
-                throw new ApiException(HttpStatus.CONFLICT, "Une offre active ou en brouillon avec le titre « " + titreNormalise + " » existe déjà pour votre entreprise.");
-            }
-        }
+        validateOfferBusinessRules(req, e, null);
 
         Offre o = new Offre();
         o.setEntreprise(e);
@@ -135,6 +133,8 @@ public class OffreController {
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable."));
 
         verifyOfferOwnershipOrAdmin(u, o);
+        validateOfferBusinessRules(req, o.getEntreprise(), o.getId());
+
         applyRequestToEntity(req, o);
         o = offreRepository.save(o);
         return mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId()));
@@ -149,14 +149,29 @@ public class OffreController {
 
         verifyOfferOwnershipOrAdmin(u, o);
         String statutStr = body.get("statut");
-        if (statutStr == null) {
+        if (statutStr == null || statutStr.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le statut est requis.");
         }
+        StatutOffre newStatut;
         try {
-            o.setStatut(StatutOffre.valueOf(statutStr.toUpperCase()));
+            newStatut = StatutOffre.valueOf(statutStr.trim().toUpperCase());
         } catch (IllegalArgumentException e) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Statut d'offre invalide.");
         }
+
+        if (newStatut == StatutOffre.ACTIVE && o.getDateExpiration() != null && o.getDateExpiration().isBefore(LocalDate.now())) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Impossible d'activer une offre dont la date d'expiration est dépassée. Modifiez d'abord sa date d'expiration."
+            );
+        }
+
+        // Prevent reactivating a duplicate title if another active/draft offer with the same title exists
+        if (newStatut == StatutOffre.ACTIVE || newStatut == StatutOffre.BROUILLON) {
+            checkDuplicateTitle(o.getTitre(), o.getEntreprise(), o.getId());
+        }
+
+        o.setStatut(newStatut);
         o = offreRepository.save(o);
         return mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId()));
     }
@@ -172,6 +187,59 @@ public class OffreController {
         offreRepository.delete(o);
     }
 
+    private void validateOfferBusinessRules(OffreDTO.SaveRequest req, Entreprise entreprise, Long excludeOfferId) {
+        if (req.titre() == null || req.titre().trim().length() < 3) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le titre du poste doit contenir au moins 3 caractères.");
+        }
+        if (req.description() == null || req.description().trim().length() < 10) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La description du poste doit contenir au moins 10 caractères.");
+        }
+        if (req.localisation() == null || req.localisation().trim().isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La localisation est obligatoire.");
+        }
+        if (req.typeContrat() == null || req.typeContrat().trim().isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le type de contrat est obligatoire.");
+        }
+
+        // Salary checks
+        if (req.salaire() != null && req.salaire().compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le salaire minimum ne peut pas être négatif.");
+        }
+        if (req.salaireMax() != null && req.salaireMax().compareTo(BigDecimal.ZERO) < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le salaire maximum ne peut pas être négatif.");
+        }
+        if (req.salaire() != null && req.salaireMax() != null && req.salaireMax().compareTo(req.salaire()) < 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le salaire maximum doit être supérieur ou égal au salaire minimum.");
+        }
+
+        // Expiration date cannot be in the past
+        if (req.dateExpiration() != null && req.dateExpiration().isBefore(LocalDate.now())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La date d'expiration de l'offre ne peut pas être dans le passé.");
+        }
+
+        // Prevent duplicate job titles for the same company (on both create & edit)
+        StatutOffre targetStatut = req.statut() != null ? req.statut() : StatutOffre.ACTIVE;
+        if (targetStatut == StatutOffre.ACTIVE || targetStatut == StatutOffre.BROUILLON) {
+            checkDuplicateTitle(req.titre(), entreprise, excludeOfferId);
+        }
+    }
+
+    private void checkDuplicateTitle(String rawTitle, Entreprise entreprise, Long excludeOfferId) {
+        if (rawTitle == null || entreprise == null) return;
+        String titreNormalise = rawTitle.trim().replaceAll("\\s+", " ");
+        boolean exists = offreRepository.findByEntrepriseIdOrderByDatePublicationDesc(entreprise.getId()).stream()
+            .filter(existing -> excludeOfferId == null || !existing.getId().equals(excludeOfferId))
+            .anyMatch(existing -> existing.getTitre() != null &&
+                existing.getTitre().trim().replaceAll("\\s+", " ").equalsIgnoreCase(titreNormalise) &&
+                (existing.getStatut() == StatutOffre.ACTIVE || existing.getStatut() == StatutOffre.BROUILLON));
+        if (exists) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Une offre active ou en brouillon avec le titre « " + titreNormalise + " » existe déjà pour votre entreprise."
+            );
+        }
+    }
+
     private void verifyOfferOwnershipOrAdmin(Utilisateur u, Offre o) {
         if (u.getRole() == RoleUtilisateur.ADMIN) return;
         Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId())
@@ -182,16 +250,16 @@ public class OffreController {
     }
 
     private void applyRequestToEntity(OffreDTO.SaveRequest req, Offre o) {
-        o.setTitre(req.titre());
-        o.setDescription(req.description());
-        o.setMissions(req.missions());
-        o.setProfilRecherche(req.profilRecherche());
-        o.setLocalisation(req.localisation());
-        o.setModeTravail(req.modeTravail() != null && !req.modeTravail().isBlank() ? req.modeTravail() : "Hybride");
-        o.setCategorie(req.categorie() != null && !req.categorie().isBlank() ? req.categorie() : "Ingénierie & Tech");
-        o.setTypeContrat(req.typeContrat());
-        o.setNiveauExperience(req.niveauExperience() != null && !req.niveauExperience().isBlank() ? req.niveauExperience() : "Confirmé");
-        o.setCompetencesRequises(req.competencesRequises());
+        o.setTitre(req.titre().trim());
+        o.setDescription(req.description().trim());
+        o.setMissions(req.missions() != null ? req.missions().trim() : null);
+        o.setProfilRecherche(req.profilRecherche() != null ? req.profilRecherche().trim() : null);
+        o.setLocalisation(req.localisation().trim());
+        o.setModeTravail(req.modeTravail() != null && !req.modeTravail().isBlank() ? req.modeTravail().trim() : "Hybride");
+        o.setCategorie(req.categorie() != null && !req.categorie().isBlank() ? req.categorie().trim() : "Ingénierie & Tech");
+        o.setTypeContrat(req.typeContrat().trim());
+        o.setNiveauExperience(req.niveauExperience() != null && !req.niveauExperience().isBlank() ? req.niveauExperience().trim() : "Confirmé");
+        o.setCompetencesRequises(req.competencesRequises() != null ? req.competencesRequises().trim() : null);
         o.setSalaire(req.salaire());
         o.setSalaireMax(req.salaireMax());
         o.setDateExpiration(req.dateExpiration());

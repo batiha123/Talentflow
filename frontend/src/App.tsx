@@ -40,46 +40,22 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       return (
         <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#f8fafc', padding: '20px' }}>
           <div style={{ background: '#ffffff', padding: '40px', borderRadius: '16px', boxShadow: '0 10px 25px rgba(0,0,0,0.08)', maxWidth: '550px', width: '100%', textAlign: 'center' }}>
-            <div style={{ fontSize: '48px', marginBottom: '16px' }}>⚡</div>
-            <h3 style={{ color: '#0f172a', marginBottom: '12px', fontWeight: 700 }}>Espace TalentFlow Disponible</h3>
+            <div style={{ fontSize: '48px', marginBottom: '16px' }}>⚠️</div>
+            <h3 style={{ color: '#0f172a', marginBottom: '12px', fontWeight: 700 }}>Une erreur inattendue est survenue</h3>
             <p style={{ color: '#64748b', fontSize: '15px', marginBottom: '24px' }}>
-              Une synchronisation a été effectuée. Cliquez sur l'un des espaces pour y accéder directement :
+              Rechargez la page ou retournez à l'accueil pour continuer.
             </p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <button
                 className="theme-btn btn-style-one"
-                onClick={() => {
-                  localStorage.setItem('talentflow_auth_token', 'dev-token:uid-entreprise-1:recrutement@novastudio.io:Sophie Mercier');
-                  window.location.href = '/entreprise';
-                }}
+                onClick={() => window.location.reload()}
                 style={{ width: '100%', padding: '12px' }}
               >
-                🏢 Ouvrir Espace Entreprise (Nova Studio)
-              </button>
-              <button
-                className="theme-btn btn-style-one"
-                onClick={() => {
-                  localStorage.setItem('talentflow_auth_token', 'dev-token:uid-admin-1:admin@talentflow.io:Alexandre Moreau');
-                  window.location.href = '/admin';
-                }}
-                style={{ width: '100%', padding: '12px', background: '#0f172a' }}
-              >
-                🛡️ Ouvrir Espace Administration
-              </button>
-              <button
-                className="theme-btn btn-style-one"
-                onClick={() => {
-                  localStorage.setItem('talentflow_auth_token', 'dev-token:uid-candidat-1:marie.dubois@talentflow.io:Marie Dubois');
-                  window.location.href = '/candidat';
-                }}
-                style={{ width: '100%', padding: '12px', background: '#1967d2' }}
-              >
-                👤 Ouvrir Espace Candidat (Marie Dubois)
+                🔄 Recharger la page
               </button>
               <button
                 className="theme-btn btn-style-three"
                 onClick={() => {
-                  localStorage.removeItem('talentflow_auth_token');
                   window.location.href = '/';
                 }}
                 style={{ width: '100%', padding: '10px' }}

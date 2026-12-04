@@ -247,10 +247,10 @@ export const AdminDashboard: React.FC = () => {
     },
   ];
 
-  // Chart data calculations
-  const totalCandidats = users.filter((u) => u.role === 'CANDIDAT').length || 3;
-  const totalEntreprises = users.filter((u) => u.role === 'ENTREPRISE').length || 3;
-  const totalAdmins = users.filter((u) => u.role === 'ADMIN').length || 1;
+  // Chart data calculations (100% real data — zero hardcoded fallbacks)
+  const totalCandidats = users.filter((u) => u.role === 'CANDIDAT').length;
+  const totalEntreprises = users.filter((u) => u.role === 'ENTREPRISE').length;
+  const totalAdmins = users.filter((u) => u.role === 'ADMIN').length;
 
   const roleChartData = [
     { name: lang === 'ar' ? 'المرشحون' : 'Candidats', value: totalCandidats, color: '#1967d2' },
@@ -276,14 +276,14 @@ export const AdminDashboard: React.FC = () => {
     },
     {
       category: 'Candidatures',
-      total: stats.totalCandidatures || offres.reduce((acc, o) => acc + (o.nombreCandidatures || 0), 0) || 5,
+      total: stats.totalCandidatures ?? offres.reduce((acc, o) => acc + (o.nombreCandidatures || 0), 0),
       fill: '#8b5cf6',
     },
   ];
 
   const activeOffersCount = offres.filter((o) => o.statut === 'ACTIVE').length;
   const suspendedOffersCount = offres.filter((o) => o.statut === 'SUSPENDUE').length;
-  const closedOffersCount = offres.filter((o) => o.statut === 'CLOTUREE').length;
+  const closedOffersCount = offres.filter((o) => o.statut === 'FERMEE').length;
 
   const offerStatusData = [
     { name: 'Actives', value: activeOffersCount, color: '#10b981' },
@@ -1248,9 +1248,9 @@ export const AdminDashboard: React.FC = () => {
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                         <StatusBadge status={app.statut} />
-                        {app.cvUrl && (
+                        {(app.cvUrlSpecifique || app.candidatCvUrl) && (
                           <a
-                            href={app.cvUrl}
+                            href={app.cvUrlSpecifique || app.candidatCvUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{

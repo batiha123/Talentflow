@@ -14,6 +14,7 @@ interface RegisterPayload {
   nom: string;
   email: string;
   password: string;
+  verificationCode: string;
   telephone?: string;
   role: 'CANDIDAT' | 'ENTREPRISE';
   nomEntreprise?: string;
@@ -31,31 +32,14 @@ interface AuthContextValue {
   isFirebaseActive: boolean;
   loginWithEmail: (email: string, password: string) => Promise<Utilisateur>;
   registerUser: (payload: RegisterPayload) => Promise<Utilisateur>;
-  loginAsDemoRole: (role: RoleUtilisateur) => Promise<Utilisateur>;
+  sendVerificationCode: (email: string) => Promise<void>;
+  verifyEmailCode: (email: string, code: string) => Promise<void>;
   sendResetPassword: (email: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
-
-const DEMO_ACCOUNTS: Record<RoleUtilisateur, { uid: string; email: string; name: string }> = {
-  CANDIDAT: {
-    uid: 'uid-candidat-1',
-    email: 'marie.dubois@talentflow.io',
-    name: 'Marie Dubois',
-  },
-  ENTREPRISE: {
-    uid: 'uid-entreprise-1',
-    email: 'recrutement@novastudio.io',
-    name: 'Sophie Mercier (Nova Studio)',
-  },
-  ADMIN: {
-    uid: 'uid-admin-1',
-    email: 'admin@talentflow.io',
-    name: 'Alexandre Moreau',
-  },
-};
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<Utilisateur | null>(null);
@@ -71,8 +55,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return profile;
   };
 
-  const fetchBackendUser = async (requireLiveResponse = true): Promise<Utilisateur> => {
-    const res = await api.get('/api/users/me', { requireLiveResponse });
+  const fetchBackendUser = async (): Promise<Utilisateur> => {
+    const res = await api.get('/api/users/me', { requireLiveResponse: true });
     const profile = requireUser(res.data);
     setUser(profile);
     setCandidat(res.data.candidat || null);
@@ -90,20 +74,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         try {
           await fetchBackendUser();
         } catch {
-          if (existingToken.startsWith('dev-token:')) {
-            const parts = existingToken.split(':');
-            const email = parts[2] || 'marie.dubois@talentflow.io';
-            const name = parts[3] || 'Marie Dubois';
-            const role = email.includes('admin') ? 'ADMIN' : (email.includes('recrutement') || email.includes('entreprise') ? 'ENTREPRISE' : 'CANDIDAT');
-            const fallbackUser = { id: 1, nom: name, email, role: role as RoleUtilisateur, dateCreation: '2026-01-01', actif: true };
-            setUser(fallbackUser);
-            if (role === 'CANDIDAT') {
-              setCandidat({ id: 1, titreProfil: 'Ingénieur Logiciel Full Stack', adresse: 'Paris, France', competences: 'Java 21, Spring Boot 3, React 19, TypeScript', cvUrl: '/api/files/cv/cv-marie-dubois.pdf', actif: true });
-            } else if (role === 'ENTREPRISE') {
-              setEntreprise({ id: 1, nomEntreprise: 'Nova Studio', secteur: 'Technologie & Cloud', adresse: 'Paris, France', actif: true });
-            }
-          } else {
-            setStoredAuthToken(null);
+          setStoredAuthToken(null);
+          if (mounted) {
             setUser(null);
             setCandidat(null);
             setEntreprise(null);
@@ -128,12 +100,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (currentDev && currentDev.startsWith('dev-token:')) {
             try {
               await fetchBackendUser();
-            } catch {}
+            } catch {
+              setStoredAuthToken(null);
+              if (mounted) {
+                setUser(null);
+                setCandidat(null);
+                setEntreprise(null);
+              }
+            }
           } else {
             setStoredAuthToken(null);
-            setUser(null);
-            setCandidat(null);
-            setEntreprise(null);
+            if (mounted) {
+              setUser(null);
+              setCandidat(null);
+              setEntreprise(null);
+            }
           }
         }
         if (mounted) setLoading(false);
@@ -151,51 +132,55 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  const sendVerificationCode = async (email: string): Promise<void> => {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) {
+      throw new Error('Veuillez saisir votre adresse e-mail.');
+    }
+    await api.post('/api/auth/send-verification-code', { email: normalized }, { requireLiveResponse: true });
+  };
+
+  const verifyEmailCode = async (email: string, code: string): Promise<void> => {
+    const normalized = email.trim().toLowerCase();
+    await api.post(
+      '/api/auth/verify-code',
+      { email: normalized, code: code.trim() },
+      { requireLiveResponse: true }
+    );
+  };
+
   const loginWithEmail = async (email: string, password: string): Promise<Utilisateur> => {
     const normalized = email.trim().toLowerCase();
     if (!normalized) {
       throw new Error('Veuillez saisir votre adresse e-mail.');
     }
+    if (!password) {
+      throw new Error('Veuillez saisir votre mot de passe.');
+    }
 
     try {
       if (isFirebaseConfigured && auth) {
-        try {
-          const cred = await signInWithEmailAndPassword(auth, normalized, password);
-          const idToken = await cred.user.getIdToken();
-          setStoredAuthToken(idToken);
-          return await fetchBackendUser();
-        } catch (firebaseErr: any) {
-          if (
-            normalized === 'admin@talentflow.io' ||
-            normalized === 'recrutement@novastudio.io' ||
-            normalized === 'marie.dubois@talentflow.io'
-          ) {
-            // Utiliser le compte d'administration / démo en local
-          } else {
-            throw firebaseErr;
-          }
-        }
+        const cred = await signInWithEmailAndPassword(auth, normalized, password);
+        const idToken = await cred.user.getIdToken();
+        setStoredAuthToken(idToken);
+        return await fetchBackendUser();
       }
 
-      // Local / Hybrid authentication against Spring Boot MySQL database by email
-      // Build a dev-token with the email — the backend finds the user by email in MySQL
-      let token = `dev-token:uid-${normalized.replace(/[^a-z0-9]/g, '-')}:${normalized}:${normalized.split('@')[0]}`;
-
-      if (normalized === 'marie.dubois@talentflow.io') {
-        token = `dev-token:uid-candidat-1:marie.dubois@talentflow.io:Marie Dubois`;
-      } else if (normalized === 'recrutement@novastudio.io') {
-        token = `dev-token:uid-entreprise-1:recrutement@novastudio.io:Sophie Mercier`;
-      } else if (normalized === 'admin@talentflow.io') {
-        token = `dev-token:uid-admin-1:admin@talentflow.io:Alexandre Moreau`;
+      // Live authentication via /api/auth/login (email is unique ID + BCrypt password verification)
+      const res = await api.post(
+        '/api/auth/login',
+        { email: normalized, password },
+        { requireLiveResponse: true }
+      );
+      const profile = requireUser(res.data);
+      if (res.data.token) {
+        setStoredAuthToken(res.data.token);
       }
-      // For any other account: token already built above with their email embedded.
-      // Backend's FirebaseAuthenticationFilter will find the user by email in MySQL.
-
-      setStoredAuthToken(token);
-      // Always require real backend for login — data must come from MySQL
-      return await fetchBackendUser(true);
+      setUser(profile);
+      setCandidat(res.data.candidat || null);
+      setEntreprise(res.data.entreprise || null);
+      return profile;
     } catch (err: any) {
-      // IMPORTANT: Clear invalid token if user was not found so localStorage doesn't stay polluted
       setStoredAuthToken(null);
       setUser(null);
       setCandidat(null);
@@ -219,63 +204,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         uid = cred.user.uid;
         const idToken = await cred.user.getIdToken();
         setStoredAuthToken(idToken);
-      } else {
-        const devToken = `dev-token:${uid}:${cleanEmail}:${payload.nom.trim()}`;
-        setStoredAuthToken(devToken);
       }
 
-      const res = await api.post('/api/users/sync', {
-        firebaseUid: uid,
-        nom: payload.nom.trim(),
-        email: cleanEmail,
-        telephone: payload.telephone,
-        role: payload.role,
-        nomEntreprise: payload.nomEntreprise,
-        secteur: payload.secteur,
-        titreProfil: payload.titreProfil,
-        logoUrl: payload.logoUrl,
-        photoUrl: payload.photoUrl,
-      }, { requireLiveResponse: true }); // Must save to real MySQL — no localStorage fallback
+      const res = await api.post(
+        '/api/users/register',
+        {
+          firebaseUid: uid,
+          nom: payload.nom.trim(),
+          email: cleanEmail,
+          password: payload.password,
+          verificationCode: payload.verificationCode.trim(),
+          telephone: payload.telephone,
+          role: payload.role,
+          nomEntreprise: payload.nomEntreprise,
+          secteur: payload.secteur,
+          titreProfil: payload.titreProfil,
+          logoUrl: payload.logoUrl,
+          photoUrl: payload.photoUrl,
+        },
+        { requireLiveResponse: true }
+      );
 
       const profile = requireUser(res.data);
+      if (!isFirebaseConfigured && res.data.token) {
+        setStoredAuthToken(res.data.token);
+      }
       setUser(profile);
       setCandidat(res.data.candidat || null);
       setEntreprise(res.data.entreprise || null);
 
       if (payload.photoUrl && profile.id) {
         localStorage.setItem(`jf_user_avatar_${profile.id}`, payload.photoUrl);
-        localStorage.setItem('jf_candidate_avatar', payload.photoUrl);
         window.dispatchEvent(new Event('jf-avatar-updated'));
       }
       return profile;
     } catch (err) {
       setStoredAuthToken(null);
+      setUser(null);
+      setCandidat(null);
+      setEntreprise(null);
       throw err;
-    }
-  };
-
-  const loginAsDemoRole = async (role: RoleUtilisateur): Promise<Utilisateur> => {
-    const demo = DEMO_ACCOUNTS[role];
-    const token = `dev-token:${demo.uid}:${demo.email}:${demo.name}`;
-    setStoredAuthToken(token);
-    try {
-      return await fetchBackendUser(false);
-    } catch {
-      const fallbackUser: Utilisateur = {
-        id: role === 'ADMIN' ? 99 : role === 'ENTREPRISE' ? 5 : 1,
-        nom: demo.name,
-        email: demo.email,
-        role,
-        dateCreation: '2026-01-01',
-        actif: true,
-      };
-      setUser(fallbackUser);
-      if (role === 'CANDIDAT') {
-        setCandidat({ id: 1, titreProfil: 'Senior Full Stack Engineer', adresse: 'Paris, France', competences: 'Java 21, Spring Boot 3, React 19, TypeScript', cvUrl: '/api/files/cv/cv-marie-dubois.pdf', actif: true });
-      } else if (role === 'ENTREPRISE') {
-        setEntreprise({ id: 1, nomEntreprise: 'Nova Studio', secteur: 'Technologie & Cloud', adresse: 'Paris, France', actif: true });
-      }
-      return fallbackUser;
     }
   };
 
@@ -286,7 +254,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const refreshProfile = async () => {
-    await fetchBackendUser(false);
+    await fetchBackendUser();
   };
 
   const logout = async () => {
@@ -309,7 +277,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isFirebaseActive: isFirebaseConfigured,
         loginWithEmail,
         registerUser,
-        loginAsDemoRole,
+        sendVerificationCode,
+        verifyEmailCode,
         sendResetPassword,
         refreshProfile,
         logout,

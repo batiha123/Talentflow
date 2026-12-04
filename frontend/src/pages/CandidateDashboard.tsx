@@ -59,7 +59,6 @@ export const CandidateDashboard: React.FC = () => {
   const [recommendedOffres, setRecommendedOffres] = useState<Offre[]>([]);
   const [appStatusFilter, setAppStatusFilter] = useState<string>('ALL');
   const [uploadingCv, setUploadingCv] = useState(false);
-  const [generatingDemoCv, setGeneratingDemoCv] = useState(false);
   const [showInlinePdfPreview, setShowInlinePdfPreview] = useState(true);
   const [selectedAvatar, setSelectedAvatar] = useState<string>(() => {
     return localStorage.getItem('jf_candidate_avatar') || '';
@@ -350,42 +349,6 @@ export const CandidateDashboard: React.FC = () => {
     } finally {
       setUploadingCv(false);
     }
-  };
-
-  const handleGenerateDemoCv = async () => {
-    setGeneratingDemoCv(true);
-    try {
-      const res = await api.post('/api/files/demo-cv');
-      await refreshProfile();
-      setShowInlinePdfPreview(true);
-      await showProfessionalSuccessModal(
-        'CV PDF Généré & Activé !',
-        `Votre CV officiel (${res.data?.fileName || 'CV PDF'}) a été généré automatiquement à partir de votre profil et enregistré sur le serveur.`
-      );
-    } catch (err) {
-      toast.error(err, 'Génération du CV PDF');
-    } finally {
-      setGeneratingDemoCv(false);
-    }
-  };
-
-  const handleQuickFillProfile = () => {
-    setProfileForm({
-      nom: profileForm.nom || user?.nom || 'Mohamed Gomri',
-      telephone: profileForm.telephone || '+33 6 45 88 21 90',
-      titreProfil: 'Senior Full Stack Engineer (Java 21 / Spring Boot 3 / React 19)',
-      adresse: 'Paris, France (Hybride / Télétravail)',
-      competences:
-        'Java 21, Spring Boot 3, React 19, TypeScript, Three.js, MySQL 8, PostgreSQL, Docker, Kubernetes, CI/CD',
-      linkedinUrl: 'https://linkedin.com/in/expert-fullstack-jobflow',
-      portfolioUrl: 'https://portfolio-fullstack-demo.io',
-      bio: 'Ingénieur Full Stack passionné par la conception de plateformes SaaS haute performance, les architectures microservices Spring Boot et les interfaces 3D interactives en React & TypeScript.',
-      experience:
-        'Lead Full Stack Developer chez NovaTech Cloud (2023–2026) · Conception d’API RESTful Java 21 et refonte UI/UX 3D en React 19.\nSoftware Engineer chez ScaleUp FinTech (2021–2023) · Développement de microservices sécurisés et optimisation MySQL.',
-      formation:
-        'Diplôme d’Ingénieur / Master 2 en Génie Logiciel, Cloud Computing & Systèmes Distribués (Mention Très Bien)',
-    });
-    toast.success('Profil pré-rempli avec des données professionnelles complètes ! Cliquez sur Enregistrer pour sauvegarder.');
   };
 
   const handleSelectAvatar = (url: string) => {
@@ -1452,14 +1415,6 @@ export const CandidateDashboard: React.FC = () => {
           <div className="widget-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
             <h4>Mon Profil Candidat, Photo & CV PDF Officiel</h4>
             <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                onClick={handleQuickFillProfile}
-                className="theme-btn btn-style-three"
-                style={{ padding: '8px 14px', fontSize: '12px', border: 'none', cursor: 'pointer', fontWeight: 700 }}
-              >
-                ⚡ Pré-remplir Profil Expert (1 clic)
-              </button>
               <span style={{ color: '#34a853', fontWeight: 700 }}>
                 Complétion : {completion}%
               </span>
@@ -1577,28 +1532,11 @@ export const CandidateDashboard: React.FC = () => {
                         </a>
                       </>
                     ) : (
-                      'Aucun CV enregistré. Cliquez sur « Générer un CV PDF Démo » ou importez un fichier PDF.'
+                      'Aucun CV enregistré. Importez votre CV au format PDF ci-dessous.'
                     )}
                   </p>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
                     <input type="file" accept=".pdf,application/pdf" onChange={handleCvUpload} />
-                    <button
-                      type="button"
-                      onClick={handleGenerateDemoCv}
-                      disabled={generatingDemoCv}
-                      className="theme-btn btn-style-three"
-                      style={{
-                        padding: '8px 16px',
-                        fontSize: '13px',
-                        border: 'none',
-                        cursor: 'pointer',
-                        fontWeight: 700,
-                      }}
-                    >
-                      {generatingDemoCv
-                        ? 'Génération en cours...'
-                        : '⚡ Générer / Actualiser mon CV PDF en 1 clic'}
-                    </button>
                   </div>
                   {uploadingCv && (
                     <p style={{ marginTop: '8px', color: '#4f46e5', fontWeight: 600 }}>

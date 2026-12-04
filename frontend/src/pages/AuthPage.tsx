@@ -43,8 +43,24 @@ export const AuthPage: React.FC = () => {
   const [photoUrl, setPhotoUrl] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
 
-  const { loginWithEmail, registerUser, loginAsDemoRole } = useAuth();
+  // Email OTP verification state for registration
+  const [verificationCode, setVerificationCode] = useState('');
+  const [codeSent, setCodeSent] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [sendingCode, setSendingCode] = useState(false);
+  const [verifyingCode, setVerifyingCode] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  const { loginWithEmail, registerUser, sendVerificationCode, verifyEmailCode } = useAuth();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setResendCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [resendCooldown]);
 
   const handleImageUpload = async (file: File, type: 'logo' | 'photo') => {
     if (!file) return;
@@ -59,17 +75,9 @@ export const AuthPage: React.FC = () => {
         if (type === 'logo') setLogoUrl(res.data.url);
         else setPhotoUrl(res.data.url);
         toast.success(type === 'logo' ? 'Logo téléversé avec succès !' : 'Photo de profil téléversée !');
-        return;
       }
-    } catch {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const b64 = ev.target?.result as string;
-        if (type === 'logo') setLogoUrl(b64);
-        else setPhotoUrl(b64);
-        toast.success(type === 'logo' ? 'Logo chargé !' : 'Photo chargée !');
-      };
-      reader.readAsDataURL(file);
+    } catch (err: any) {
+      toast.error(err?.message || 'Impossible de téléverser le fichier.');
     } finally {
       setUploadingImage(false);
     }
@@ -90,8 +98,67 @@ export const AuthPage: React.FC = () => {
     else navigate('/candidat');
   };
 
+  const handleEmailChange = (val: string) => {
+    setEmail(val);
+    if (emailVerified || codeSent) {
+      setEmailVerified(false);
+      setCodeSent(false);
+      setVerificationCode('');
+    }
+  };
+
+  const handleSendCode = async () => {
+    const clean = email.trim().toLowerCase();
+    if (!clean || !clean.includes('@')) {
+      toast.warning('Veuillez saisir une adresse e-mail valide avant d’envoyer le code.');
+      return;
+    }
+    setSendingCode(true);
+    try {
+      await sendVerificationCode(clean);
+      setCodeSent(true);
+      setEmailVerified(false);
+      setResendCooldown(30);
+      toast.success('Code de vérification à 6 chiffres envoyé à votre adresse e-mail.');
+    } catch (err: any) {
+      await showProfessionalErrorModal(
+        'Envoi du code impossible',
+        err,
+        'Impossible d’envoyer le code de vérification.'
+      );
+    } finally {
+      setSendingCode(false);
+    }
+  };
+
+  const handleVerifyCode = async () => {
+    if (!/^\d{6}$/.test(verificationCode.trim())) {
+      toast.warning('Veuillez saisir le code exact à 6 chiffres reçu par e-mail.');
+      return;
+    }
+    setVerifyingCode(true);
+    try {
+      await verifyEmailCode(email, verificationCode);
+      setEmailVerified(true);
+      toast.success('Adresse e-mail vérifiée ! Vous pouvez maintenant finaliser votre inscription.');
+    } catch (err: any) {
+      setEmailVerified(false);
+      await showProfessionalErrorModal(
+        'Code invalide',
+        err,
+        'Le code saisi est incorrect ou expiré.'
+      );
+    } finally {
+      setVerifyingCode(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (mode === 'register' && !emailVerified) {
+      toast.warning('Veuillez d’abord vérifier votre adresse e-mail avec le code à 6 chiffres.');
+      return;
+    }
     setLoading(true);
     try {
       if (mode === 'login') {
@@ -106,11 +173,12 @@ export const AuthPage: React.FC = () => {
           nom,
           email,
           password,
+          verificationCode,
           telephone,
           role,
-          nomEntreprise: role === 'ENTREPRISE' ? nomEntreprise || nom : undefined,
-          secteur: role === 'ENTREPRISE' ? secteur || 'Technologie & Services' : undefined,
-          titreProfil: role === 'CANDIDAT' ? titreProfil || 'Ingénieur Logiciel' : undefined,
+          nomEntreprise: role === 'ENTREPRISE' ? nomEntreprise : undefined,
+          secteur: role === 'ENTREPRISE' ? secteur || undefined : undefined,
+          titreProfil: role === 'CANDIDAT' ? titreProfil || undefined : undefined,
           logoUrl: role === 'ENTREPRISE' ? logoUrl || undefined : undefined,
           photoUrl: role === 'CANDIDAT' ? photoUrl || undefined : undefined,
         });
@@ -131,59 +199,6 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  const handleDemoAccess = async (demoRole: RoleUtilisateur) => {
-    setLoading(true);
-    try {
-      const u = await loginAsDemoRole(demoRole);
-      toast.success(`Connecté sur le compte ${u.nom}`);
-      redirectByRole(u.role);
-    } catch {
-      toast.error('Impossible de charger le profil.');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleQuickAccountLogin = async (targetEmail: string) => {
-    setEmail(targetEmail);
-    setPassword('Password123!');
-    setLoading(true);
-    try {
-      const u = await loginWithEmail(targetEmail, 'Password123!');
-      toast.success(`Connecté en 1 clic sur le compte de ${u.nom} (${u.role})`);
-      redirectByRole(u.role);
-    } catch (err) {
-      await showProfessionalErrorModal(
-        'Connexion impossible',
-        err,
-        'Impossible de charger ce compte de démonstration.'
-      );
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleQuickFillRegister = () => {
-    const suffix = Math.floor(100 + Math.random() * 900);
-    if (role === 'CANDIDAT') {
-      setNom(`Karim Mansouri`);
-      setTelephone('+33 6 52 44 18 90');
-      setTitreProfil('Senior Full Stack Engineer (Java 21 / React 19)');
-      setPhotoUrl('/images/resource/candidate-1.png');
-      setEmail(`karim.mansouri.${suffix}@talentflow.io`);
-      setPassword('Password123!');
-    } else {
-      setNom('Nadia Belkacem');
-      setTelephone('+33 1 84 20 55 10');
-      setNomEntreprise(`Quantum Cloud Lab ${suffix}`);
-      setSecteur('Cloud Computing & Intelligence Artificielle');
-      setLogoUrl('/images/resource/company-logo/1-3.png');
-      setEmail(`contact.${suffix}@quantumcloud.io`);
-      setPassword('Password123!');
-    }
-    toast.success('Formulaire d’inscription pré-rempli en 1 clic !');
-  };
-
   return (
     <section className="ls-section" style={{ background: '#f5f7fc', padding: '60px 0' }}>
       <div className="auto-container">
@@ -199,7 +214,7 @@ export const AuthPage: React.FC = () => {
             >
               <div className="form-inner">
                 <h3>
-                  {mode === 'login' ? 'Connexion à Superio' : 'Créer un compte sur Superio'}
+                  {mode === 'login' ? 'Connexion à TalentFlow' : 'Créer un compte sur TalentFlow'}
                 </h3>
 
                 {/* Switch Login / Register */}
@@ -225,46 +240,28 @@ export const AuthPage: React.FC = () => {
                 </div>
 
                 {mode === 'register' && (
-                  <>
-                    <div style={{ display: 'flex', gap: '12px', marginBottom: '15px' }}>
-                      <button
-                        type="button"
-                        onClick={() => setRole('CANDIDAT')}
-                        className={`theme-btn ${
-                          role === 'CANDIDAT' ? 'btn-style-four' : 'btn-style-three'
-                        }`}
-                        style={{ flex: 1 }}
-                      >
-                        <i className="la la-user"></i> Candidat
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setRole('ENTREPRISE')}
-                        className={`theme-btn ${
-                          role === 'ENTREPRISE' ? 'btn-style-four' : 'btn-style-three'
-                        }`}
-                        style={{ flex: 1 }}
-                      >
-                        <i className="la la-briefcase"></i> Entreprise
-                      </button>
-                    </div>
-                    <div style={{ marginBottom: '20px', textAlign: 'right' }}>
-                      <button
-                        type="button"
-                        onClick={handleQuickFillRegister}
-                        className="theme-btn btn-style-three"
-                        style={{
-                          padding: '8px 16px',
-                          fontSize: '12px',
-                          border: 'none',
-                          cursor: 'pointer',
-                          fontWeight: 700,
-                        }}
-                      >
-                        ⚡ Pré-remplir Inscription Démo (1 clic)
-                      </button>
-                    </div>
-                  </>
+                  <div style={{ display: 'flex', gap: '12px', marginBottom: '20px' }}>
+                    <button
+                      type="button"
+                      onClick={() => setRole('CANDIDAT')}
+                      className={`theme-btn ${
+                        role === 'CANDIDAT' ? 'btn-style-four' : 'btn-style-three'
+                      }`}
+                      style={{ flex: 1 }}
+                    >
+                      <i className="la la-user"></i> Candidat
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRole('ENTREPRISE')}
+                      className={`theme-btn ${
+                        role === 'ENTREPRISE' ? 'btn-style-four' : 'btn-style-three'
+                      }`}
+                      style={{ flex: 1 }}
+                    >
+                      <i className="la la-briefcase"></i> Entreprise
+                    </button>
+                  </div>
                 )}
 
                 <form onSubmit={handleSubmit}>
@@ -275,6 +272,7 @@ export const AuthPage: React.FC = () => {
                         <input
                           type="text"
                           required
+                          minLength={2}
                           value={nom}
                           onChange={(e) => setNom(e.target.value)}
                           placeholder="Votre nom et prénom"
@@ -454,14 +452,91 @@ export const AuthPage: React.FC = () => {
 
                   <div className="form-group">
                     <label>Adresse e-mail *</label>
-                    <input
-                      type="email"
-                      required
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="exemple@domaine.fr"
-                    />
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <input
+                        type="email"
+                        required
+                        value={email}
+                        onChange={(e) => handleEmailChange(e.target.value)}
+                        placeholder="exemple@domaine.fr"
+                        style={{ flex: 1, minWidth: '200px' }}
+                      />
+                      {mode === 'register' && (
+                        <button
+                          type="button"
+                          onClick={handleSendCode}
+                          disabled={sendingCode || resendCooldown > 0 || !email.trim()}
+                          className="theme-btn btn-style-three"
+                          style={{
+                            padding: '10px 16px',
+                            fontSize: '13px',
+                            fontWeight: 700,
+                            whiteSpace: 'nowrap',
+                            cursor: sendingCode || resendCooldown > 0 ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          {sendingCode
+                            ? 'Envoi...'
+                            : resendCooldown > 0
+                            ? `Renvoyer (${resendCooldown}s)`
+                            : codeSent
+                            ? 'Renvoyer le code'
+                            : 'Envoyer le code'}
+                        </button>
+                      )}
+                    </div>
                   </div>
+
+                  {mode === 'register' && codeSent && (
+                    <div
+                      className="form-group"
+                      style={{
+                        background: emailVerified ? '#f0fdf4' : '#eff6ff',
+                        border: `1px solid ${emailVerified ? '#86efac' : '#93c5fd'}`,
+                        borderRadius: '10px',
+                        padding: '14px',
+                        marginBottom: '20px',
+                      }}
+                    >
+                      <label style={{ fontWeight: 700, color: emailVerified ? '#15803d' : '#1e40af', marginBottom: '8px', display: 'block' }}>
+                        {emailVerified
+                          ? '✓ Adresse e-mail vérifiée'
+                          : 'Code de vérification reçu par e-mail (6 chiffres) *'}
+                      </label>
+                      {!emailVerified && (
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={verificationCode}
+                            onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="Ex: 482910"
+                            style={{
+                              flex: 1,
+                              minWidth: '160px',
+                              letterSpacing: '4px',
+                              fontWeight: 700,
+                              background: '#ffffff',
+                            }}
+                          />
+                          <button
+                            type="button"
+                            onClick={handleVerifyCode}
+                            disabled={verifyingCode || verificationCode.length !== 6}
+                            className="theme-btn btn-style-one"
+                            style={{
+                              padding: '10px 18px',
+                              fontSize: '13px',
+                              cursor: verifyingCode || verificationCode.length !== 6 ? 'not-allowed' : 'pointer',
+                            }}
+                          >
+                            {verifyingCode ? 'Vérification...' : 'Vérifier le code'}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   <div className="form-group">
                     <label>Mot de passe *</label>
@@ -471,7 +546,7 @@ export const AuthPage: React.FC = () => {
                       minLength={6}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Mot de passe"
+                      placeholder="Minimum 6 caractères"
                     />
                   </div>
 
@@ -479,98 +554,23 @@ export const AuthPage: React.FC = () => {
                     <button
                       className="theme-btn btn-style-one"
                       type="submit"
-                      disabled={loading}
-                      style={{ width: '100%' }}
+                      disabled={loading || (mode === 'register' && !emailVerified)}
+                      style={{
+                        width: '100%',
+                        opacity: loading || (mode === 'register' && !emailVerified) ? 0.65 : 1,
+                        cursor: loading || (mode === 'register' && !emailVerified) ? 'not-allowed' : 'pointer',
+                      }}
                     >
                       {loading
                         ? 'Chargement...'
                         : mode === 'login'
                         ? 'Se connecter'
-                        : 'Créer mon compte'}
+                        : emailVerified
+                        ? 'Créer mon compte'
+                        : 'Vérifiez votre e-mail pour créer le compte'}
                     </button>
                   </div>
                 </form>
-
-                {mode === 'login' && (
-                  <div style={{ marginTop: '25px', paddingTop: '20px', borderTop: '1px solid #f1f5f9' }}>
-                    <p style={{ fontSize: '13px', color: '#64748b', fontWeight: 600, marginBottom: '12px', textAlign: 'center' }}>
-                      ⚡ Accès direct Démo & Évaluation (1 clic) :
-                    </p>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleDemoAccess('ADMIN')}
-                        className="theme-btn btn-style-three"
-                        style={{
-                          background: '#fef2f2',
-                          borderColor: '#fca5a5',
-                          color: '#b91c1c',
-                          fontWeight: 700,
-                          fontSize: '12.5px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          cursor: 'pointer',
-                          padding: '10px 12px',
-                          textAlign: 'center',
-                          whiteSpace: 'normal',
-                          lineHeight: 1.3,
-                        }}
-                      >
-                        🛡️ Compte Administrateur (admin@talentflow.io)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDemoAccess('ENTREPRISE')}
-                        className="theme-btn btn-style-three"
-                        style={{
-                          background: '#f0fdf4',
-                          borderColor: '#86efac',
-                          color: '#15803d',
-                          fontWeight: 700,
-                          fontSize: '12.5px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          cursor: 'pointer',
-                          padding: '10px 12px',
-                          textAlign: 'center',
-                          whiteSpace: 'normal',
-                          lineHeight: 1.3,
-                        }}
-                      >
-                        🏢 Compte Entreprise (recrutement@novastudio.io)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDemoAccess('CANDIDAT')}
-                        className="theme-btn btn-style-three"
-                        style={{
-                          background: '#eff6ff',
-                          borderColor: '#93c5fd',
-                          color: '#1d4ed8',
-                          fontWeight: 700,
-                          fontSize: '12.5px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '6px',
-                          cursor: 'pointer',
-                          padding: '10px 12px',
-                          textAlign: 'center',
-                          whiteSpace: 'normal',
-                          lineHeight: 1.3,
-                        }}
-                      >
-                        👨‍💼 Compte Candidat (marie.dubois@talentflow.io)
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Formulaire de connexion / inscription classique */}
               </div>
             </div>
           </div>

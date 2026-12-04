@@ -533,33 +533,51 @@ export const CompanyDashboard: React.FC = () => {
   const handleSaveOffer = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      // CONTRÔLE ANTI-DOUBLON : Une entreprise ne peut pas ajouter le même offre deux fois
-      if (!editingOffer) {
-        const titreNormalise = offerForm.titre.trim().toLowerCase();
-        const duplicateOffer = offres.find(
-          (o) => o.titre && o.titre.trim().toLowerCase() === titreNormalise
-        );
-        if (duplicateOffer) {
-          await Swal.fire({
-            icon: 'warning',
-            title: 'Offre d’emploi en doublon !',
-            html: `
-              <p>Une offre intitulée <strong>« ${offerForm.titre.trim()} »</strong> existe déjà pour votre entreprise (Statut : ${duplicateOffer.statut}).</p>
-              <p style="color: #64748b; font-size: 13px; margin-top: 8px;">
-                Il est interdit de publier deux fois la même offre. Vous pouvez modifier l’offre existante dans l'onglet « Mes Offres » ou utiliser un intitulé de poste différent.
-              </p>
-            `,
-            confirmButtonText: 'Compris',
-            confirmButtonColor: '#1967d2',
-          });
-          return;
-        }
+      // CONTRÔLE ANTI-DOUBLON : Une entreprise ne peut pas avoir deux offres actives/brouillon avec le même titre (création ou modification)
+      const titreNormalise = offerForm.titre.trim().replace(/\s+/g, ' ').toLowerCase();
+      if (titreNormalise.length < 3) {
+        toast.warning('Le titre du poste doit contenir au moins 3 caractères.');
+        return;
+      }
+      const duplicateOffer = offres.find(
+        (o) =>
+          (!editingOffer || o.id !== editingOffer.id) &&
+          o.titre &&
+          o.titre.trim().replace(/\s+/g, ' ').toLowerCase() === titreNormalise &&
+          (o.statut === 'ACTIVE' || o.statut === 'BROUILLON')
+      );
+      if (duplicateOffer) {
+        await Swal.fire({
+          icon: 'warning',
+          title: 'Offre d’emploi en doublon !',
+          html: `
+            <p>Une offre intitulée <strong>« ${offerForm.titre.trim()} »</strong> existe déjà pour votre entreprise (Statut : ${duplicateOffer.statut}).</p>
+            <p style="color: #64748b; font-size: 13px; margin-top: 8px;">
+              Il est interdit de publier deux fois la même offre. Modifiez l’offre existante ou choisissez un intitulé distinct.
+            </p>
+          `,
+          confirmButtonText: 'Compris',
+          confirmButtonColor: '#1967d2',
+        });
+        return;
+      }
+
+      const salMin = offerForm.salaire !== '' ? Number(offerForm.salaire) : null;
+      const salMax = offerForm.salaireMax !== '' ? Number(offerForm.salaireMax) : null;
+      if ((salMin !== null && salMin < 0) || (salMax !== null && salMax < 0)) {
+        toast.error('Les salaires ne peuvent pas être négatifs.');
+        return;
+      }
+      if (salMin !== null && salMax !== null && salMax < salMin) {
+        toast.error('Le salaire maximum doit être supérieur ou égal au salaire minimum.');
+        return;
       }
 
       const payload = {
         ...offerForm,
-        salaire: offerForm.salaire ? Number(offerForm.salaire) : null,
-        salaireMax: offerForm.salaireMax ? Number(offerForm.salaireMax) : null,
+        titre: offerForm.titre.trim(),
+        salaire: salMin,
+        salaireMax: salMax,
       };
       if (editingOffer) {
         await api.put(`/api/offres/${editingOffer.id}`, payload);
@@ -627,8 +645,8 @@ export const CompanyDashboard: React.FC = () => {
         prev.map((c) => (c.id === candidatureId ? { ...c, statut, noteRecruteur: note || c.noteRecruteur } : c))
       );
       await loadCompanyData();
-    } catch {
-      toast.error('Impossible de mettre à jour le statut.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Impossible de mettre à jour le statut.');
     }
   };
 
@@ -640,6 +658,11 @@ export const CompanyDashboard: React.FC = () => {
         interviewForm.dateEntretien.length === 16
           ? `${interviewForm.dateEntretien}:00`
           : interviewForm.dateEntretien;
+
+      if (!formattedDate || new Date(formattedDate).getTime() <= Date.now()) {
+        toast.error('La date et l’heure de l’entretien doivent être dans le futur.');
+        return;
+      }
 
       await api.post('/api/entretiens', {
         candidatureId: scheduleTarget.id,
@@ -688,8 +711,8 @@ export const CompanyDashboard: React.FC = () => {
         confirmButtonText: 'Terminer',
         confirmButtonColor: '#1967d2',
       });
-    } catch {
-      toast.error('Erreur lors de la planification de l’entretien.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Erreur lors de la planification de l’entretien.');
     }
   };
 
@@ -698,8 +721,8 @@ export const CompanyDashboard: React.FC = () => {
       await api.patch(`/api/entretiens/${id}`, { statut });
       toast.success('Statut de l’entretien mis à jour.');
       await loadCompanyData();
-    } catch {
-      toast.error('Erreur lors de la modification.');
+    } catch (err: any) {
+      toast.error(err?.message || 'Erreur lors de la modification.');
     }
   };
 
@@ -774,28 +797,6 @@ export const CompanyDashboard: React.FC = () => {
     } catch (err) {
       toast.error(err, 'Mise à jour du logo');
     }
-  };
-
-  const handleQuickFillOffer = () => {
-    setOfferForm({
-      titre: 'Lead Full Stack Architect — Java 21 / Spring Boot 3 & React 19',
-      description:
-        'Rejoignez notre squad Core Engineering pour concevoir et faire évoluer notre plateforme cloud SaaS haute performance utilisée par des milliers d’entreprises.',
-      missions:
-        '• Concevoir des microservices scalables avec Java 21, Spring Boot 3 et MySQL 8.\n• Développer des interfaces 3D interactives et fluides en React 19 et TypeScript.\n• Accompagner l’équipe sur les revues de code, la sécurité et l’architecture.',
-      profilRecherche:
-        '• Diplôme d’Ingénieur ou Master 2 en Informatique (3 à 6 ans d’expérience).\n• Maîtrise approfondie de Java/Spring Boot, React/TypeScript, SQL et Docker.\n• Esprit d’équipe, autonomie et passion pour l’excellence produit.',
-      localisation: entreprise?.adresse || 'Paris, France (Hybride)',
-      modeTravail: 'Hybride',
-      categorie: 'Ingénierie & Tech',
-      typeContrat: 'CDI',
-      niveauExperience: 'Confirmé (3–5 ans)',
-      competencesRequises: 'Java 21, Spring Boot 3, React 19, TypeScript, MySQL, Docker, REST API',
-      salaire: '64000',
-      salaireMax: '78000',
-      statut: 'ACTIVE',
-    });
-    toast.success('Offre d’emploi pré-remplie en 1 clic ! Vous pouvez la publier directement.');
   };
 
   const tabs = [
@@ -1321,7 +1322,7 @@ export const CompanyDashboard: React.FC = () => {
                                   </a>
                                 </li>
                               )}
-                              {c.statut !== 'ACCEPTEE' && c.statut !== 'REFUSEE' ? (
+                              {c.statut !== 'ACCEPTEE' && c.statut !== 'REFUSEE' && c.statut !== 'RETIREE' ? (
                                 <>
                                   <li>
                                     <button
@@ -1332,21 +1333,23 @@ export const CompanyDashboard: React.FC = () => {
                                       <span className="la la-calendar-plus"></span>
                                     </button>
                                   </li>
-                                  <li>
-                                    <button
-                                      onClick={() =>
-                                        handleUpdateCandidatureStatus(
-                                          c.id,
-                                          'EN_COURS_EXAMEN',
-                                          'Votre profil est actuellement étudié par notre équipe technique.'
-                                        )
-                                      }
-                                      data-text="Marquer en cours d'examen"
-                                      title="Marquer en cours d'examen"
-                                    >
-                                      <span className="la la-eye"></span>
-                                    </button>
-                                  </li>
+                                  {c.statut === 'EN_ATTENTE' && (
+                                    <li>
+                                      <button
+                                        onClick={() =>
+                                          handleUpdateCandidatureStatus(
+                                            c.id,
+                                            'EN_COURS_EXAMEN',
+                                            'Votre profil est actuellement étudié par notre équipe technique.'
+                                          )
+                                        }
+                                        data-text="Marquer en cours d'examen"
+                                        title="Marquer en cours d'examen"
+                                      >
+                                        <span className="la la-eye"></span>
+                                      </button>
+                                    </li>
+                                  )}
                                   <li>
                                     <button
                                       onClick={() =>
@@ -1757,37 +1760,43 @@ export const CompanyDashboard: React.FC = () => {
                               <StatusBadge status={ent.statut} />
                             </td>
                             <td>
-                              <div className="option-box">
-                                <ul className="option-list">
-                                  <li>
-                                    <button
-                                      onClick={() => handleEditInterviewMeetingLink(ent)}
-                                      data-text="Envoyer / Modifier lien réunion"
-                                      title="Envoyer / Modifier lien réunion"
-                                    >
-                                      <span className="la la-link"></span>
-                                    </button>
-                                  </li>
-                                  <li>
-                                    <button
-                                      onClick={() => handleUpdateInterviewStatus(ent.id, 'TERMINE')}
-                                      data-text="Marquer comme terminé"
-                                      title="Marquer comme terminé"
-                                    >
-                                      <span className="la la-check"></span>
-                                    </button>
-                                  </li>
-                                  <li>
-                                    <button
-                                      onClick={() => handleUpdateInterviewStatus(ent.id, 'ANNULE')}
-                                      data-text="Annuler l'entretien"
-                                      title="Annuler l'entretien"
-                                    >
-                                      <span className="la la-times-circle"></span>
-                                    </button>
-                                  </li>
-                                </ul>
-                              </div>
+                              {ent.statut === 'PLANIFIE' ? (
+                                <div className="option-box">
+                                  <ul className="option-list">
+                                    <li>
+                                      <button
+                                        onClick={() => handleEditInterviewMeetingLink(ent)}
+                                        data-text="Envoyer / Modifier lien réunion"
+                                        title="Envoyer / Modifier lien réunion"
+                                      >
+                                        <span className="la la-link"></span>
+                                      </button>
+                                    </li>
+                                    <li>
+                                      <button
+                                        onClick={() => handleUpdateInterviewStatus(ent.id, 'TERMINE')}
+                                        data-text="Marquer comme terminé"
+                                        title="Marquer comme terminé"
+                                      >
+                                        <span className="la la-check"></span>
+                                      </button>
+                                    </li>
+                                    <li>
+                                      <button
+                                        onClick={() => handleUpdateInterviewStatus(ent.id, 'ANNULE')}
+                                        data-text="Annuler l'entretien"
+                                        title="Annuler l'entretien"
+                                      >
+                                        <span className="la la-times-circle"></span>
+                                      </button>
+                                    </li>
+                                  </ul>
+                                </div>
+                              ) : (
+                                <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>
+                                  🔒 Clôturé
+                                </span>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -1996,22 +2005,6 @@ export const CompanyDashboard: React.FC = () => {
                 {editingOffer ? 'Modifier l’offre d’emploi' : 'Publier une nouvelle offre d’emploi'}
               </h4>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                {!editingOffer && (
-                  <button
-                    type="button"
-                    onClick={handleQuickFillOffer}
-                    className="theme-btn btn-style-three"
-                    style={{
-                      padding: '8px 14px',
-                      fontSize: '12px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontWeight: 700,
-                    }}
-                  >
-                    ⚡ Pré-remplir une offre complète (1 clic)
-                  </button>
-                )}
                 <button
                   onClick={() => setShowOfferModal(false)}
                   style={{ background: 'none', border: 'none', fontSize: '20px', cursor: 'pointer' }}
@@ -2080,6 +2073,7 @@ export const CompanyDashboard: React.FC = () => {
                   <label>Salaire min (€/an)</label>
                   <input
                     type="number"
+                    min={0}
                     value={offerForm.salaire}
                     onChange={(e) => setOfferForm({ ...offerForm, salaire: e.target.value })}
                   />
@@ -2088,6 +2082,7 @@ export const CompanyDashboard: React.FC = () => {
                   <label>Salaire max (€/an)</label>
                   <input
                     type="number"
+                    min={offerForm.salaire ? Number(offerForm.salaire) : 0}
                     value={offerForm.salaireMax}
                     onChange={(e) => setOfferForm({ ...offerForm, salaireMax: e.target.value })}
                   />
@@ -2173,6 +2168,7 @@ export const CompanyDashboard: React.FC = () => {
                 <input
                   type="datetime-local"
                   required
+                  min={new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)}
                   value={interviewForm.dateEntretien}
                   onChange={(e) =>
                     setInterviewForm({ ...interviewForm, dateEntretien: e.target.value })
@@ -2343,18 +2339,22 @@ export const CompanyDashboard: React.FC = () => {
                   Ouvrir le CV PDF
                 </a>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  const target = selectedCandidateProfile;
-                  setSelectedCandidateProfile(null);
-                  setScheduleTarget(target);
-                }}
-                className="theme-btn btn-style-one"
-              >
-                <i className="la la-calendar-plus" style={{ marginRight: '6px' }}></i>
-                Planifier un entretien
-              </button>
+              {selectedCandidateProfile.statut !== 'ACCEPTEE' &&
+                selectedCandidateProfile.statut !== 'REFUSEE' &&
+                selectedCandidateProfile.statut !== 'RETIREE' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = selectedCandidateProfile;
+                      setSelectedCandidateProfile(null);
+                      setScheduleTarget(target);
+                    }}
+                    className="theme-btn btn-style-one"
+                  >
+                    <i className="la la-calendar-plus" style={{ marginRight: '6px' }}></i>
+                    Planifier un entretien
+                  </button>
+                )}
             </div>
           </div>
         </div>
@@ -2644,63 +2644,92 @@ export const CompanyDashboard: React.FC = () => {
                 }}
               />
 
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                <button
-                  type="button"
-                  disabled={validatingDecision}
-                  onClick={() => handleValiderDecision(selectedEvaluation.candidatureId, 'REFUSEE')}
-                  style={{
-                    padding: '12px 20px',
-                    borderRadius: '10px',
-                    border: '1px solid #fca5a5',
-                    background: '#fef2f2',
-                    color: '#b91c1c',
-                    fontWeight: 700,
-                    cursor: validatingDecision ? 'not-allowed' : 'pointer',
-                    fontSize: '14px',
-                  }}
-                >
-                  ❌ Refuser
-                </button>
+              {(() => {
+                const currentApp = candidatures.find((c) => c.id === selectedEvaluation.candidatureId);
+                const isFinalized =
+                  currentApp?.statut === 'ACCEPTEE' ||
+                  currentApp?.statut === 'REFUSEE' ||
+                  currentApp?.statut === 'RETIREE';
 
-                <button
-                  type="button"
-                  disabled={validatingDecision}
-                  onClick={() => handleValiderDecision(selectedEvaluation.candidatureId, 'ENTRETIEN')}
-                  style={{
-                    padding: '12px 22px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
-                    color: '#ffffff',
-                    fontWeight: 700,
-                    cursor: validatingDecision ? 'not-allowed' : 'pointer',
-                    fontSize: '14px',
-                    boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
-                  }}
-                >
-                  📅 Convoquer à un entretien
-                </button>
+                if (isFinalized) {
+                  return (
+                    <div
+                      style={{
+                        padding: '12px 16px',
+                        borderRadius: '10px',
+                        background: currentApp?.statut === 'ACCEPTEE' ? '#f0fdf4' : '#fef2f2',
+                        border: `1px solid ${currentApp?.statut === 'ACCEPTEE' ? '#86efac' : '#fca5a5'}`,
+                        color: currentApp?.statut === 'ACCEPTEE' ? '#15803d' : '#b91c1c',
+                        fontWeight: 700,
+                        fontSize: '13.5px',
+                        textAlign: 'center',
+                      }}
+                    >
+                      🔒 Décision finale déjà enregistrée ({currentApp?.statut}) — aucune modification supplémentaire n’est autorisée.
+                    </div>
+                  );
+                }
 
-                <button
-                  type="button"
-                  disabled={validatingDecision}
-                  onClick={() => handleValiderDecision(selectedEvaluation.candidatureId, 'ACCEPTEE')}
-                  style={{
-                    padding: '12px 24px',
-                    borderRadius: '10px',
-                    border: 'none',
-                    background: 'linear-gradient(135deg, #10b981, #059669)',
-                    color: '#ffffff',
-                    fontWeight: 700,
-                    cursor: validatingDecision ? 'not-allowed' : 'pointer',
-                    fontSize: '14px',
-                    boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
-                  }}
-                >
-                  ✅ Valider & Accepter la candidature
-                </button>
-              </div>
+                return (
+                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      disabled={validatingDecision}
+                      onClick={() => handleValiderDecision(selectedEvaluation.candidatureId, 'REFUSEE')}
+                      style={{
+                        padding: '12px 20px',
+                        borderRadius: '10px',
+                        border: '1px solid #fca5a5',
+                        background: '#fef2f2',
+                        color: '#b91c1c',
+                        fontWeight: 700,
+                        cursor: validatingDecision ? 'not-allowed' : 'pointer',
+                        fontSize: '14px',
+                      }}
+                    >
+                      ❌ Refuser
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={validatingDecision}
+                      onClick={() => handleValiderDecision(selectedEvaluation.candidatureId, 'ENTRETIEN')}
+                      style={{
+                        padding: '12px 22px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        cursor: validatingDecision ? 'not-allowed' : 'pointer',
+                        fontSize: '14px',
+                        boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
+                      }}
+                    >
+                      📅 Convoquer à un entretien
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={validatingDecision}
+                      onClick={() => handleValiderDecision(selectedEvaluation.candidatureId, 'ACCEPTEE')}
+                      style={{
+                        padding: '12px 24px',
+                        borderRadius: '10px',
+                        border: 'none',
+                        background: 'linear-gradient(135deg, #10b981, #059669)',
+                        color: '#ffffff',
+                        fontWeight: 700,
+                        cursor: validatingDecision ? 'not-allowed' : 'pointer',
+                        fontSize: '14px',
+                        boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
+                      }}
+                    >
+                      ✅ Valider & Accepter la candidature
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>

@@ -7,6 +7,7 @@ import com.team.backend.dto.UtilisateurDTO;
 import com.team.backend.entity.*;
 import com.team.backend.exception.ApiException;
 import com.team.backend.repository.*;
+import com.team.backend.security.SecurityUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -17,16 +18,21 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.regex.Pattern;
 
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
+
+    private static final Pattern EMAIL_PATTERN = Pattern.compile("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$");
 
     private final UtilisateurRepository utilisateurRepository;
     private final CandidatRepository candidatRepository;
     private final EntrepriseRepository entrepriseRepository;
     private final OffreRepository offreRepository;
     private final CandidatureRepository candidatureRepository;
+    private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
     private final JdbcTemplate jdbcTemplate;
 
@@ -36,6 +42,7 @@ public class AdminController {
         EntrepriseRepository entrepriseRepository,
         OffreRepository offreRepository,
         CandidatureRepository candidatureRepository,
+        SecurityUtils securityUtils,
         DtoMapper mapper,
         JdbcTemplate jdbcTemplate
     ) {
@@ -44,6 +51,7 @@ public class AdminController {
         this.entrepriseRepository = entrepriseRepository;
         this.offreRepository = offreRepository;
         this.candidatureRepository = candidatureRepository;
+        this.securityUtils = securityUtils;
         this.mapper = mapper;
         this.jdbcTemplate = jdbcTemplate;
     }
@@ -57,7 +65,7 @@ public class AdminController {
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "20") int size
     ) {
-        Pageable pageable = PageRequest.of(page, size);
+        Pageable pageable = PageRequest.of(Math.max(0, page), Math.max(1, Math.min(100, size)));
         return utilisateurRepository.searchUsers(search, role, actif, pageable)
             .map(u -> {
                 Long cId = candidatRepository.findByUtilisateurId(u.getId()).map(Candidat::getId).orElse(null);
@@ -69,11 +77,15 @@ public class AdminController {
     @PatchMapping("/users/{id}/status")
     @Transactional
     public UtilisateurDTO toggleUserActiveStatus(@PathVariable Long id, @RequestBody Map<String, Boolean> body) {
+        Utilisateur currentAdmin = securityUtils.getCurrentUtilisateur();
         Utilisateur u = utilisateurRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Utilisateur introuvable."));
         Boolean actif = body.get("actif");
         if (actif == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le champ 'actif' est obligatoire.");
+        }
+        if (currentAdmin.getId().equals(u.getId()) && !actif) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Vous ne pouvez pas désactiver votre propre compte administrateur.");
         }
         u.setActif(actif);
         u = utilisateurRepository.save(u);
@@ -85,6 +97,7 @@ public class AdminController {
     @PutMapping("/users/{id}")
     @Transactional
     public UtilisateurDTO updateAnyUserProfile(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        Utilisateur currentAdmin = securityUtils.getCurrentUtilisateur();
         Utilisateur u = utilisateurRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Utilisateur introuvable."));
 
@@ -92,19 +105,37 @@ public class AdminController {
             u.setNom(String.valueOf(body.get("nom")).trim());
         }
         if (body.get("email") != null && !String.valueOf(body.get("email")).isBlank()) {
-            u.setEmail(String.valueOf(body.get("email")).trim().toLowerCase());
+            String newEmail = String.valueOf(body.get("email")).trim().toLowerCase();
+            if (!EMAIL_PATTERN.matcher(newEmail).matches()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'adresse e-mail invalide.");
+            }
+            Optional<Utilisateur> existing = utilisateurRepository.findByEmail(newEmail);
+            if (existing.isPresent() && !existing.get().getId().equals(u.getId())) {
+                throw new ApiException(HttpStatus.CONFLICT, "Cette adresse e-mail est déjà utilisée par un autre compte.");
+            }
+            u.setEmail(newEmail);
         }
         if (body.get("telephone") != null) {
             u.setTelephone(String.valueOf(body.get("telephone")).trim());
         }
         if (body.get("role") != null) {
+            RoleUtilisateur newRole;
             try {
-                u.setRole(RoleUtilisateur.valueOf(String.valueOf(body.get("role")).toUpperCase()));
-            } catch (Exception ignored) {
+                newRole = RoleUtilisateur.valueOf(String.valueOf(body.get("role")).trim().toUpperCase());
+            } catch (IllegalArgumentException e) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Rôle utilisateur invalide.");
             }
+            if (currentAdmin.getId().equals(u.getId()) && newRole != RoleUtilisateur.ADMIN) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Vous ne pouvez pas retirer vos propres droits administrateur.");
+            }
+            u.setRole(newRole);
         }
         if (body.get("actif") != null) {
-            u.setActif(Boolean.parseBoolean(String.valueOf(body.get("actif"))));
+            boolean newActif = Boolean.parseBoolean(String.valueOf(body.get("actif")));
+            if (currentAdmin.getId().equals(u.getId()) && !newActif) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Vous ne pouvez pas désactiver votre propre compte administrateur.");
+            }
+            u.setActif(newActif);
         }
 
         u = utilisateurRepository.save(u);
@@ -135,10 +166,14 @@ public class AdminController {
         Offre o = offreRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable."));
         String statutStr = body.get("statut");
-        if (statutStr == null) {
+        if (statutStr == null || statutStr.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le champ 'statut' est obligatoire.");
         }
-        o.setStatut(StatutOffre.valueOf(statutStr.toUpperCase()));
+        try {
+            o.setStatut(StatutOffre.valueOf(statutStr.trim().toUpperCase()));
+        } catch (IllegalArgumentException e) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Statut d'offre invalide.");
+        }
         o = offreRepository.save(o);
         return mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId()));
     }

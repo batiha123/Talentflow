@@ -14,6 +14,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
@@ -47,6 +48,51 @@ public class CandidatureController {
         this.mapper = mapper;
     }
 
+    public static void validateStatusTransition(
+        StatutCandidature current,
+        StatutCandidature target,
+        RoleUtilisateur actorRole
+    ) {
+        if (target == null) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le nouveau statut est obligatoire.");
+        }
+        if (current == target) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cette candidature possède déjà le statut « " + target.name() + " ».");
+        }
+
+        // Terminal states cannot be modified by anyone
+        if (current == StatutCandidature.ACCEPTEE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Impossible de modifier une candidature déjà acceptée.");
+        }
+        if (current == StatutCandidature.REFUSEE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Impossible de modifier une candidature déjà refusée.");
+        }
+        if (current == StatutCandidature.RETIREE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Impossible de modifier une candidature retirée par le candidat.");
+        }
+
+        if (actorRole == RoleUtilisateur.CANDIDAT) {
+            if (target != StatutCandidature.RETIREE) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Un candidat peut uniquement retirer sa candidature.");
+            }
+            return;
+        }
+
+        // Recruiter / Admin cannot withdraw on behalf of candidate
+        if (target == StatutCandidature.RETIREE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Seul le candidat peut retirer sa candidature.");
+        }
+
+        // Prevent backward regression from ENTRETIEN to EN_ATTENTE or EN_COURS_EXAMEN
+        if (current == StatutCandidature.ENTRETIEN &&
+            (target == StatutCandidature.EN_ATTENTE || target == StatutCandidature.EN_COURS_EXAMEN)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Une candidature en phase d'entretien ne peut pas revenir en attente ou en examen.");
+        }
+        if (current == StatutCandidature.EN_COURS_EXAMEN && target == StatutCandidature.EN_ATTENTE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Une candidature en cours d'examen ne peut pas revenir en attente.");
+        }
+    }
+
     @PostMapping
     @Transactional
     @ResponseStatus(HttpStatus.CREATED)
@@ -65,6 +111,10 @@ public class CandidatureController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Cette offre n'est plus ouverte aux candidatures.");
         }
 
+        if (offre.getDateExpiration() != null && offre.getDateExpiration().isBefore(LocalDate.now())) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cette offre d'emploi a expiré et n'accepte plus de candidatures.");
+        }
+
         if (candidatureRepository.existsByCandidatIdAndOffreId(candidat.getId(), offre.getId())) {
             throw new ApiException(HttpStatus.CONFLICT, "Vous avez déjà postulé à cette offre d'emploi.");
         }
@@ -74,10 +124,10 @@ public class CandidatureController {
         c.setOffre(offre);
         c.setDateCandidature(LocalDateTime.now());
         c.setStatut(StatutCandidature.EN_ATTENTE);
-        c.setLettreMotivation(req.lettreMotivation());
+        c.setLettreMotivation(req.lettreMotivation() != null ? req.lettreMotivation().trim() : null);
         c.setCvUrlSpecifique(
             req.cvUrlSpecifique() != null && !req.cvUrlSpecifique().isBlank()
-                ? req.cvUrlSpecifique()
+                ? req.cvUrlSpecifique().trim()
                 : candidat.getCvUrl()
         );
         c.setScoreMatching(computeMatchingScore(candidat.getCompetences(), offre.getCompetencesRequises()));
@@ -139,9 +189,6 @@ public class CandidatureController {
             if (!c.getCandidat().getUtilisateur().getId().equals(u.getId())) {
                 throw new ApiException(HttpStatus.FORBIDDEN, "Accès refusé.");
             }
-            if (req.statut() != StatutCandidature.RETIREE) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Un candidat peut uniquement retirer sa candidature.");
-            }
         } else if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
             Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId())
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Entreprise introuvable."));
@@ -150,9 +197,11 @@ public class CandidatureController {
             }
         }
 
+        validateStatusTransition(c.getStatut(), req.statut(), u.getRole());
+
         c.setStatut(req.statut());
-        if (req.noteRecruteur() != null) {
-            c.setNoteRecruteur(req.noteRecruteur());
+        if (req.noteRecruteur() != null && u.getRole() != RoleUtilisateur.CANDIDAT) {
+            c.setNoteRecruteur(req.noteRecruteur().trim());
         }
         c = candidatureRepository.save(c);
         return mapper.toCandidatureDTO(c);
@@ -166,24 +215,26 @@ public class CandidatureController {
         Candidature c = candidatureRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Candidature introuvable."));
 
-        if (u.getRole() == RoleUtilisateur.CANDIDAT) {
-            if (!c.getCandidat().getUtilisateur().getId().equals(u.getId())) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Vous ne pouvez supprimer que vos propres candidatures.");
-            }
-        } else if (u.getRole() != RoleUtilisateur.ADMIN) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Action non autorisée.");
+        // Only ADMIN can hard-delete applications; candidates must withdraw (RETIREE) to preserve history and prevent re-applying after refusal
+        if (u.getRole() != RoleUtilisateur.ADMIN) {
+            throw new ApiException(
+                HttpStatus.FORBIDDEN,
+                "La suppression définitive est réservée à l'administrateur. Utilisez l'action « Retirer » pour annuler une candidature en cours."
+            );
         }
         candidatureRepository.delete(c);
     }
 
     private int computeMatchingScore(String candSkills, String offerSkills) {
-        if (offerSkills == null || offerSkills.isBlank()) return 88;
-        if (candSkills == null || candSkills.isBlank()) return 65;
+        if (offerSkills == null || offerSkills.isBlank()) return 0;
+        if (candSkills == null || candSkills.isBlank()) return 0;
 
         Set<String> cSet = Arrays.stream(candSkills.toLowerCase().split("[,;]"))
             .map(String::trim)
             .filter(s -> !s.isEmpty())
             .collect(Collectors.toSet());
+        if (cSet.isEmpty()) return 0;
+
         String[] reqArr = offerSkills.toLowerCase().split("[,;]");
         int matched = 0;
         int total = 0;
@@ -195,8 +246,7 @@ public class CandidatureController {
                 matched++;
             }
         }
-        if (total == 0) return 85;
-        int raw = Math.round((matched * 100f) / total);
-        return Math.max(58, Math.min(98, raw));
+        if (total == 0) return 0;
+        return Math.max(0, Math.min(100, Math.round((matched * 100f) / total)));
     }
 }

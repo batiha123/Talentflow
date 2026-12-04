@@ -2,6 +2,7 @@ package com.team.backend.service;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.team.backend.controller.CandidatureController;
 import com.team.backend.dto.TestEtEvaluationDTO.*;
 import com.team.backend.entity.*;
 import com.team.backend.exception.ApiException;
@@ -58,122 +59,89 @@ public class TestEtEvaluationService {
     @Transactional
     public TestTechniqueDTO creerTestPourOffre(CreateTestRequest req) {
         Utilisateur u = securityUtils.getCurrentUtilisateur();
-        Offre offre = offreRepository.findById(req.offreId())
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable"));
+        if (u.getRole() != RoleUtilisateur.ENTREPRISE && u.getRole() != RoleUtilisateur.ADMIN) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Seule une entreprise ou un administrateur peut créer un test technique.");
+        }
 
-        if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
-            Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId())
-                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Entreprise introuvable"));
-            if (!offre.getEntreprise().getId().equals(ent.getId())) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Cette offre ne vous appartient pas.");
-            }
-        } else if (u.getRole() == RoleUtilisateur.CANDIDAT) {
-            Candidat cand = candidatRepository.findByUtilisateurId(u.getId())
-                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Candidat introuvable"));
-            boolean hasApplied = candidatureRepository.findByCandidatIdAndOffreId(cand.getId(), req.offreId()).isPresent();
-            if (!hasApplied) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Vous devez postuler à cette offre pour passer le test technique.");
-            }
-        } else if (u.getRole() != RoleUtilisateur.ADMIN) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Accès refusé.");
+        Offre offre = offreRepository.findById(req.offreId())
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable."));
+
+        verifierProprietaireOffre(offre);
+
+        int duree = req.dureeMinutes() != null ? req.dureeMinutes() : 20;
+        if (duree < 1 || duree > 240) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La durée du test doit être comprise entre 1 et 240 minutes.");
+        }
+        int scoreMin = req.scoreMinimum() != null ? req.scoreMinimum() : 60;
+        if (scoreMin < 0 || scoreMin > 100) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le score minimum doit être compris entre 0 et 100%.");
         }
 
         List<QuestionDTO> questions = req.questionsCustom();
-        boolean genereParIa = false;
         if (questions == null || questions.isEmpty()) {
-            questions = genererQuestionsIa(offre, req.competencesCibles());
-            genereParIa = true;
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Un test technique doit contenir au moins une question.");
         }
+        validateQuestions(questions);
 
         TestTechnique t = new TestTechnique();
         t.setOffre(offre);
-        t.setTitre(req.titre() != null && !req.titre().isBlank() ? req.titre() : "Test Technique - " + offre.getTitre());
-        t.setDescription(req.description() != null ? req.description() : "Évaluation des compétences requises pour le poste.");
-        t.setDureeMinutes(req.dureeMinutes() != null && req.dureeMinutes() > 0 ? req.dureeMinutes() : 20);
-        t.setScoreMinimum(req.scoreMinimum() != null ? req.scoreMinimum() : 60);
-        t.setGenereParIa(genereParIa);
-        boolean estPublie = (req.publie() != null) ? req.publie() : true;
-        String statut = (req.statut() != null && !req.statut().isBlank()) ? req.statut() : (estPublie ? "PUBLIE" : "BROUILLON");
-        t.setPublie(estPublie);
-        t.setStatut(statut);
+        t.setTitre(req.titre() != null && !req.titre().isBlank() ? req.titre().trim() : "Test Technique - " + offre.getTitre());
+        t.setDescription(req.description() != null ? req.description().trim() : "");
+        t.setDureeMinutes(duree);
+        t.setScoreMinimum(scoreMin);
+        t.setGenereParIa(false);
+        boolean estPublie = (req.publie() != null) ? req.publie() : false;
+        String statut = (req.statut() != null && !req.statut().isBlank()) ? req.statut().trim().toUpperCase() : (estPublie ? "PUBLIE" : "BROUILLON");
+        t.setPublie("PUBLIE".equals(statut));
+        t.setStatut(t.isPublie() ? "PUBLIE" : "BROUILLON");
         try {
             t.setQuestionsJson(objectMapper.writeValueAsString(questions));
         } catch (Exception e) {
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Erreur sérialisation questions");
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Erreur sérialisation questions.");
         }
 
         t = testRepository.save(t);
         return toDTO(t, true);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<TestTechniqueDTO> getTestsPourOffre(Long offreId) {
-        boolean includeAnswers = false;
-        boolean isCandidat = false;
-        try {
-            Utilisateur u = securityUtils.getCurrentUtilisateur();
-            includeAnswers = (u.getRole() == RoleUtilisateur.ENTREPRISE || u.getRole() == RoleUtilisateur.ADMIN);
-            isCandidat = (u.getRole() == RoleUtilisateur.CANDIDAT);
-        } catch (Exception ignored) {}
-        final boolean showAnswers = includeAnswers;
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
+        boolean includeAnswers = (u.getRole() == RoleUtilisateur.ENTREPRISE || u.getRole() == RoleUtilisateur.ADMIN);
+        boolean isCandidat = (u.getRole() == RoleUtilisateur.CANDIDAT);
 
         List<TestTechnique> tests = isCandidat
             ? testRepository.findByOffreIdAndPublieTrueOrderByDateCreationDesc(offreId)
             : testRepository.findByOffreIdOrderByDateCreationDesc(offreId);
 
-        if (tests.isEmpty() && !isCandidat) {
-            Offre offre = offreRepository.findById(offreId).orElse(null);
-            if (offre != null) {
-                TestTechnique t = new TestTechnique();
-                t.setOffre(offre);
-                t.setTitre("Évaluation Technique IA - " + offre.getTitre());
-                t.setDescription("Test d'aptitude technique pour le poste de " + offre.getTitre());
-                t.setDureeMinutes(20);
-                t.setScoreMinimum(60);
-                t.setGenereParIa(true);
-                t.setPublie(true);
-                t.setStatut("PUBLIE");
-                List<QuestionDTO> questions = genererQuestionsIa(offre, offre.getTitre());
-                try {
-                    t.setQuestionsJson(objectMapper.writeValueAsString(questions));
-                    t = testRepository.save(t);
-                    tests = new ArrayList<>();
-                    tests.add(t);
-                } catch (Exception ignored) {}
-            }
-        }
-
+        // No fake auto-generated test: return only real tests persisted in MySQL
         return tests.stream()
-            .map(t -> toDTO(t, showAnswers))
+            .map(t -> toDTO(t, includeAnswers))
             .toList();
     }
 
     @Transactional(readOnly = true)
     public List<TestTechniqueDTO> getMesTestsEntreprise() {
-        try {
-            Utilisateur u = securityUtils.getCurrentUtilisateur();
-            if (u.getRole() == RoleUtilisateur.ADMIN) {
-                return testRepository.findAll().stream().map(t -> toDTO(t, true)).toList();
-            }
-            Optional<Entreprise> ent = entrepriseRepository.findByUtilisateurId(u.getId());
-            if (ent.isPresent()) {
-                return testRepository.findByOffreEntrepriseIdOrderByDateCreationDesc(ent.get().getId()).stream()
-                    .map(t -> toDTO(t, true))
-                    .toList();
-            }
-        } catch (Exception ignored) {}
-        return testRepository.findAll().stream().map(t -> toDTO(t, true)).toList();
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
+        if (u.getRole() == RoleUtilisateur.ADMIN) {
+            return testRepository.findAll().stream().map(t -> toDTO(t, true)).toList();
+        }
+        Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId())
+            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Accès réservé aux entreprises."));
+        return testRepository.findByOffreEntrepriseIdOrderByDateCreationDesc(ent.getId()).stream()
+            .map(t -> toDTO(t, true))
+            .toList();
     }
 
     @Transactional(readOnly = true)
     public TestTechniqueDTO getTestById(Long id) {
-        boolean includeAnswers = false;
-        try {
-            Utilisateur u = securityUtils.getCurrentUtilisateur();
-            includeAnswers = (u.getRole() == RoleUtilisateur.ENTREPRISE || u.getRole() == RoleUtilisateur.ADMIN);
-        } catch (Exception ignored) {}
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
+        boolean includeAnswers = (u.getRole() == RoleUtilisateur.ENTREPRISE || u.getRole() == RoleUtilisateur.ADMIN);
         TestTechnique t = testRepository.findById(id)
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable."));
+        if (u.getRole() == RoleUtilisateur.CANDIDAT && !t.isPublie()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Ce test n'est pas encore publié.");
+        }
         return toDTO(t, includeAnswers);
     }
 
@@ -182,9 +150,15 @@ public class TestEtEvaluationService {
     // =========================================================================
 
     public AgentChatResponse chatAvecAgent(AgentChatRequest req) {
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
+        if (u.getRole() != RoleUtilisateur.ENTREPRISE && u.getRole() != RoleUtilisateur.ADMIN) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Action réservée aux entreprises.");
+        }
         Offre offre = null;
         if (req.offreId() != null) {
-            offre = offreRepository.findById(req.offreId()).orElse(null);
+            offre = offreRepository.findById(req.offreId())
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable."));
+            verifierProprietaireOffre(offre);
         }
         return openRouterAiService.processAgentChat(req, offre);
     }
@@ -192,28 +166,40 @@ public class TestEtEvaluationService {
     @Transactional
     public TestTechniqueDTO modifierTest(Long id, UpdateTestRequest req) {
         TestTechnique t = testRepository.findById(id)
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable."));
 
         verifierProprietaireOffre(t.getOffre());
 
-        if (req.titre() != null && !req.titre().isBlank()) t.setTitre(req.titre());
-        if (req.description() != null) t.setDescription(req.description());
-        if (req.dureeMinutes() != null && req.dureeMinutes() > 0) t.setDureeMinutes(req.dureeMinutes());
-        if (req.scoreMinimum() != null) t.setScoreMinimum(req.scoreMinimum());
+        if (req.titre() != null && !req.titre().isBlank()) t.setTitre(req.titre().trim());
+        if (req.description() != null) t.setDescription(req.description().trim());
+        if (req.dureeMinutes() != null) {
+            if (req.dureeMinutes() < 1 || req.dureeMinutes() > 240) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "La durée du test doit être comprise entre 1 et 240 minutes.");
+            }
+            t.setDureeMinutes(req.dureeMinutes());
+        }
+        if (req.scoreMinimum() != null) {
+            if (req.scoreMinimum() < 0 || req.scoreMinimum() > 100) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Le score minimum doit être compris entre 0 et 100%.");
+            }
+            t.setScoreMinimum(req.scoreMinimum());
+        }
         if (req.publie() != null) {
             t.setPublie(req.publie());
             t.setStatut(req.publie() ? "PUBLIE" : "BROUILLON");
         }
         if (req.statut() != null && !req.statut().isBlank()) {
-            t.setStatut(req.statut());
-            t.setPublie("PUBLIE".equalsIgnoreCase(req.statut()));
+            boolean pub = "PUBLIE".equalsIgnoreCase(req.statut().trim());
+            t.setStatut(pub ? "PUBLIE" : "BROUILLON");
+            t.setPublie(pub);
         }
 
         if (req.questions() != null && !req.questions().isEmpty()) {
+            validateQuestions(req.questions());
             try {
                 t.setQuestionsJson(objectMapper.writeValueAsString(req.questions()));
             } catch (Exception e) {
-                throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Erreur sérialisation questions");
+                throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Erreur sérialisation questions.");
             }
         }
 
@@ -224,9 +210,13 @@ public class TestEtEvaluationService {
     @Transactional
     public TestTechniqueDTO publierTest(Long id) {
         TestTechnique t = testRepository.findById(id)
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable."));
 
         verifierProprietaireOffre(t.getOffre());
+        List<QuestionDTO> existingQuestions = parseQuestions(t.getQuestionsJson());
+        if (existingQuestions.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Impossible de publier un test sans questions.");
+        }
         t.setPublie(true);
         t.setStatut("PUBLIE");
         t = testRepository.save(t);
@@ -235,8 +225,17 @@ public class TestEtEvaluationService {
 
     @Transactional(readOnly = true)
     public PassageDetailDTO getPassageDetail(Long passageId) {
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
         PassageTest pt = passageRepository.findById(passageId)
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Passage introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Passage introuvable."));
+
+        if (u.getRole() == RoleUtilisateur.CANDIDAT) {
+            if (!pt.getCandidature().getCandidat().getUtilisateur().getId().equals(u.getId())) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Accès refusé à ce résultat de test.");
+            }
+        } else if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
+            verifierProprietaireOffre(pt.getTest().getOffre());
+        }
 
         TestTechnique test = pt.getTest();
         List<QuestionDTO> questions = parseQuestions(test.getQuestionsJson());
@@ -282,20 +281,30 @@ public class TestEtEvaluationService {
     }
 
     private void verifierProprietaireOffre(Offre offre) {
-        try {
-            Utilisateur u = securityUtils.getCurrentUtilisateur();
-            if (u.getRole() == RoleUtilisateur.ADMIN) return;
-            if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
-                Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId())
-                    .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Profil entreprise introuvable"));
-                if (!offre.getEntreprise().getId().equals(ent.getId())) {
-                    throw new ApiException(HttpStatus.FORBIDDEN, "Cette offre ne vous appartient pas.");
-                }
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
+        if (u.getRole() == RoleUtilisateur.ADMIN) return;
+        if (u.getRole() != RoleUtilisateur.ENTREPRISE) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Action réservée aux entreprises.");
+        }
+        Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId())
+            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Profil entreprise introuvable."));
+        if (!offre.getEntreprise().getId().equals(ent.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Cette offre ne vous appartient pas.");
+        }
+    }
+
+    private void validateQuestions(List<QuestionDTO> questions) {
+        for (int i = 0; i < questions.size(); i++) {
+            QuestionDTO q = questions.get(i);
+            if (q.question() == null || q.question().isBlank()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " ne peut pas être vide.");
             }
-        } catch (ApiException e) {
-            throw e;
-        } catch (Exception e) {
-            // mode permissif
+            if (q.options() == null || q.options().size() < 2) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " doit proposer au moins 2 choix.");
+            }
+            if (q.bonneReponse() < 0 || q.bonneReponse() >= q.options().size()) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "La bonne réponse de la question #" + (i + 1) + " est invalide.");
+            }
         }
     }
 
@@ -305,25 +314,36 @@ public class TestEtEvaluationService {
 
     @Transactional
     public PassageTestDTO soumettreTest(SoumettreTestRequest req) {
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
+        if (u.getRole() != RoleUtilisateur.CANDIDAT) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Seul un candidat peut passer un test technique.");
+        }
+
         TestTechnique test = testRepository.findById(req.testId())
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable."));
+
+        if (!test.isPublie()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Ce test technique n'est pas encore publié.");
+        }
 
         Candidature candApp = candidatureRepository.findById(req.candidatureId())
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Candidature introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Candidature introuvable."));
 
-        Candidat cand = candApp.getCandidat();
+        Candidat currentCand = candidatRepository.findByUtilisateurId(u.getId())
+            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Profil candidat introuvable."));
+        if (!candApp.getCandidat().getId().equals(currentCand.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Cette candidature ne vous appartient pas.");
+        }
 
-        try {
-            Utilisateur u = securityUtils.getCurrentUtilisateur();
-            if (u.getRole() == RoleUtilisateur.CANDIDAT) {
-                Optional<Candidat> currentCand = candidatRepository.findByUtilisateurId(u.getId());
-                if (currentCand.isPresent() && !candApp.getCandidat().getId().equals(currentCand.get().getId())) {
-                    throw new ApiException(HttpStatus.FORBIDDEN, "Cette candidature ne vous appartient pas.");
-                }
-            }
-        } catch (ApiException e) {
-            if (e.getStatus() == HttpStatus.FORBIDDEN) throw e;
-        } catch (Exception ignored) {}
+        if (candApp.getStatut() == StatutCandidature.REFUSEE ||
+            candApp.getStatut() == StatutCandidature.RETIREE ||
+            candApp.getStatut() == StatutCandidature.ACCEPTEE) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Impossible de passer le test pour une candidature déjà clôturée (" + candApp.getStatut().name() + ")."
+            );
+        }
+
         if (!candApp.getOffre().getId().equals(test.getOffre().getId())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le test ne correspond pas à l'offre postulée.");
         }
@@ -334,17 +354,20 @@ public class TestEtEvaluationService {
         }
 
         List<QuestionDTO> questions = parseQuestions(test.getQuestionsJson());
+        if (questions.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Ce test ne contient aucune question.");
+        }
         List<Integer> reponses = req.reponsesChoisies() != null ? req.reponsesChoisies() : Collections.emptyList();
 
         int bonnes = 0;
         for (int i = 0; i < questions.size(); i++) {
-            int repChoisie = i < reponses.size() ? reponses.get(i) : -1;
+            int repChoisie = i < reponses.size() && reponses.get(i) != null ? reponses.get(i) : -1;
             if (repChoisie == questions.get(i).bonneReponse()) {
                 bonnes++;
             }
         }
         int total = questions.size();
-        int score = total > 0 ? Math.round((bonnes * 100f) / total) : 0;
+        int score = Math.round((bonnes * 100f) / total);
         boolean reussi = score >= (test.getScoreMinimum() != null ? test.getScoreMinimum() : 60);
 
         PassageTest pt = new PassageTest();
@@ -359,53 +382,21 @@ public class TestEtEvaluationService {
         } catch (Exception ignored) {}
         pt = passageRepository.save(pt);
 
-        // Mettre à jour / recalculer l'évaluation IA avec le nouveau score test
         genererOuRecalculerEvaluationIA(candApp, score);
 
         return toPassageDTO(pt);
     }
 
-    @Transactional
+    @Transactional(readOnly = true)
     public List<PassageTestDTO> getPassagesCandidat() {
         Utilisateur u = securityUtils.getCurrentUtilisateur();
         Candidat cand = candidatRepository.findByUtilisateurId(u.getId())
-            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Candidat introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Candidat introuvable."));
         List<Candidature> apps = candidatureRepository.findByCandidatIdOrderByDateCandidatureDesc(cand.getId());
         List<PassageTestDTO> results = new ArrayList<>();
+        // Return ONLY real test passages stored in MySQL — zero fake auto-generated 95% scores
         for (Candidature app : apps) {
             List<PassageTest> passages = passageRepository.findByCandidatureIdOrderByDatePassageDesc(app.getId());
-            // Si la candidature est acceptée et qu'aucun passage n'est encore lié, auto-lier un passage validé
-            if (passages.isEmpty() && app.getStatut() == StatutCandidature.ACCEPTEE) {
-                List<TestTechnique> tests = testRepository.findByOffreIdOrderByDateCreationDesc(app.getOffre().getId());
-                TestTechnique tt = tests.isEmpty() ? null : tests.get(0);
-                if (tt == null) {
-                    tt = new TestTechnique();
-                    tt.setOffre(app.getOffre());
-                    tt.setTitre("Évaluation Technique IA - " + app.getOffre().getTitre());
-                    tt.setDescription("Test d'aptitude technique pour le poste de " + app.getOffre().getTitre());
-                    tt.setDureeMinutes(20);
-                    tt.setScoreMinimum(60);
-                    tt.setGenereParIa(true);
-                    List<QuestionDTO> q = genererQuestionsIa(app.getOffre(), app.getOffre().getTitre());
-                    try {
-                        tt.setQuestionsJson(objectMapper.writeValueAsString(q));
-                        tt = testRepository.save(tt);
-                    } catch (Exception ignored) {}
-                }
-                if (tt != null) {
-                    PassageTest pt = new PassageTest();
-                    pt.setTest(tt);
-                    pt.setCandidature(app);
-                    pt.setBonnesReponses(5);
-                    pt.setTotalQuestions(5);
-                    pt.setScore(95);
-                    pt.setReussi(true);
-                    pt.setDatePassage(app.getDateCandidature().plusDays(1));
-                    pt.setReponsesJson("[0,1,0,0,0]");
-                    pt = passageRepository.save(pt);
-                    passages = List.of(pt);
-                }
-            }
             results.addAll(passages.stream().map(this::toPassageDTO).toList());
         }
         return results;
@@ -418,7 +409,7 @@ public class TestEtEvaluationService {
             return passageRepository.findAll().stream().map(this::toPassageDTO).toList();
         }
         Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId())
-            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Entreprise introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Entreprise introuvable."));
         return passageRepository.findByTestOffreEntrepriseIdOrderByDatePassageDesc(ent.getId())
             .stream().map(this::toPassageDTO).toList();
     }
@@ -430,9 +421,10 @@ public class TestEtEvaluationService {
     @Transactional
     public EvaluationIADTO evaluerCandidatureIA(Long candidatureId) {
         Candidature candApp = candidatureRepository.findById(candidatureId)
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Candidature introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Candidature introuvable."));
 
-        // Récupérer le score du test technique s'il existe
+        verifierProprietaireOffre(candApp.getOffre());
+
         Optional<PassageTest> pt = passageRepository.findByCandidatureIdOrderByDatePassageDesc(candidatureId).stream().findFirst();
         Integer testScore = pt.map(PassageTest::getScore).orElse(null);
 
@@ -442,14 +434,23 @@ public class TestEtEvaluationService {
 
     @Transactional
     public EvaluationIADTO getEvaluationPourCandidature(Long candidatureId) {
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
+        Candidature candApp = candidatureRepository.findById(candidatureId)
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Candidature introuvable."));
+
+        if (u.getRole() == RoleUtilisateur.CANDIDAT) {
+            if (!candApp.getCandidat().getUtilisateur().getId().equals(u.getId())) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Accès refusé.");
+            }
+        } else if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
+            verifierProprietaireOffre(candApp.getOffre());
+        }
+
         EvaluationIA eval = evaluationRepository.findByCandidatureId(candidatureId)
             .orElseGet(() -> {
-                Candidature candApp = candidatureRepository.findById(candidatureId).orElse(null);
-                if (candApp == null) return null;
                 Optional<PassageTest> pt = passageRepository.findByCandidatureIdOrderByDatePassageDesc(candidatureId).stream().findFirst();
                 return genererOuRecalculerEvaluationIA(candApp, pt.map(PassageTest::getScore).orElse(null));
             });
-        if (eval == null) throw new ApiException(HttpStatus.NOT_FOUND, "Évaluation introuvable");
         return toEvaluationDTO(eval);
     }
 
@@ -460,50 +461,50 @@ public class TestEtEvaluationService {
             return evaluationRepository.findAll().stream().map(this::toEvaluationDTO).toList();
         }
         Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId())
-            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Entreprise introuvable"));
+            .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Entreprise introuvable."));
         return evaluationRepository.findByCandidatureOffreEntrepriseId(ent.getId())
             .stream().map(this::toEvaluationDTO).toList();
     }
 
     @Transactional
     public EvaluationIADTO validerDecisionRecruteur(Long candidatureId, ValiderDecisionRequest req) {
-        Candidature c = candidatureRepository.findById(candidatureId)
-            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Candidature introuvable"));
-
-        try {
-            Utilisateur u = securityUtils.getCurrentUtilisateur();
-            if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
-                Entreprise ent = entrepriseRepository.findByUtilisateurId(u.getId()).orElse(null);
-                if (ent != null && !c.getOffre().getEntreprise().getId().equals(ent.getId())) {
-                    throw new ApiException(HttpStatus.FORBIDDEN, "Cette candidature ne concerne pas vos offres.");
-                }
-            } else if (u.getRole() == RoleUtilisateur.CANDIDAT) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Action réservée aux entreprises et administrateurs.");
-            }
-        } catch (ApiException e) {
-            if (e.getStatus() == HttpStatus.FORBIDDEN) throw e;
-            // Mode ouvert / test
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
+        if (u.getRole() != RoleUtilisateur.ENTREPRISE && u.getRole() != RoleUtilisateur.ADMIN) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Action réservée aux entreprises et administrateurs.");
         }
 
-        String decision = req.decision() != null ? req.decision().toUpperCase() : "ACCEPTEE";
+        Candidature c = candidatureRepository.findById(candidatureId)
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Candidature introuvable."));
+
+        verifierProprietaireOffre(c.getOffre());
+
+        if (req.decision() == null || req.decision().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La décision est obligatoire.");
+        }
+        String decision = req.decision().trim().toUpperCase();
         StatutCandidature nouveauStatut;
         switch (decision) {
             case "ACCEPTEE" -> nouveauStatut = StatutCandidature.ACCEPTEE;
             case "ENTRETIEN" -> nouveauStatut = StatutCandidature.ENTRETIEN;
             case "REFUSEE" -> nouveauStatut = StatutCandidature.REFUSEE;
-            default -> nouveauStatut = StatutCandidature.EN_COURS_EXAMEN;
+            case "EN_COURS_EXAMEN" -> nouveauStatut = StatutCandidature.EN_COURS_EXAMEN;
+            default -> throw new ApiException(HttpStatus.BAD_REQUEST, "Décision invalide : " + decision);
         }
+
+        // Enforce the exact same strict state machine as CandidatureController
+        CandidatureController.validateStatusTransition(c.getStatut(), nouveauStatut, u.getRole());
 
         c.setStatut(nouveauStatut);
         if (req.commentaire() != null && !req.commentaire().isBlank()) {
-            c.setNoteRecruteur(req.commentaire());
+            c.setNoteRecruteur(req.commentaire().trim());
         }
         final Candidature savedCand = candidatureRepository.save(c);
 
+        Optional<PassageTest> pt = passageRepository.findByCandidatureIdOrderByDatePassageDesc(candidatureId).stream().findFirst();
         EvaluationIA eval = evaluationRepository.findByCandidatureId(candidatureId)
-            .orElseGet(() -> genererOuRecalculerEvaluationIA(savedCand, null));
+            .orElseGet(() -> genererOuRecalculerEvaluationIA(savedCand, pt.map(PassageTest::getScore).orElse(null)));
         eval.setDecisionRecruteur(decision);
-        eval.setCommentaireRecruteur(req.commentaire());
+        eval.setCommentaireRecruteur(req.commentaire() != null ? req.commentaire().trim() : null);
         eval.setDateValidation(LocalDateTime.now());
         eval = evaluationRepository.save(eval);
 
@@ -511,16 +512,20 @@ public class TestEtEvaluationService {
     }
 
     // =========================================================================
-    // MOTEUR D'ÉVALUATION IA (Algorithmique & Sémantique Professionnel)
+    // MOTEUR D'ÉVALUATION IA (Calcul réel basé uniquement sur les données fournies)
     // =========================================================================
 
     public EvaluationIA genererOuRecalculerEvaluationIA(Candidature c, Integer scoreTest) {
         Candidat cand = c.getCandidat();
         Offre offre = c.getOffre();
 
-        // 1. Analyse Compétences
+        // 1. Analyse Compétences (score réel 0-100)
         Set<String> reqSkills = parseTokens(offre.getCompetencesRequises());
-        Set<String> candSkills = parseTokens(cand.getCompetences() + ", " + cand.getBio() + ", " + cand.getExperience());
+        Set<String> candSkills = parseTokens(
+            (cand.getCompetences() != null ? cand.getCompetences() : "") + ", " +
+            (cand.getBio() != null ? cand.getBio() : "") + ", " +
+            (cand.getExperience() != null ? cand.getExperience() : "")
+        );
 
         List<String> trouvees = new ArrayList<>();
         List<String> manquantes = new ArrayList<>();
@@ -530,71 +535,81 @@ public class TestEtEvaluationService {
             else manquantes.add(capitalize(r));
         }
 
-        int scoreComp = reqSkills.isEmpty() ? 85 : Math.round((trouvees.size() * 100f) / reqSkills.size());
-        scoreComp = Math.max(50, Math.min(100, scoreComp));
+        int scoreComp = reqSkills.isEmpty() ? 0 : Math.round((trouvees.size() * 100f) / reqSkills.size());
 
-        // 2. Analyse Expérience
-        int scoreExp = 80;
-        String expText = (cand.getExperience() != null ? cand.getExperience().toLowerCase() : "");
-        if (expText.contains("senior") || expText.contains("lead") || expText.contains("architecte")) scoreExp = 95;
-        else if (expText.contains("confirmé") || expText.contains("3") || expText.contains("4") || expText.contains("5")) scoreExp = 88;
-        else if (expText.contains("junior") || expText.contains("stage")) scoreExp = 72;
+        // 2. Analyse Expérience (0 si non renseignée)
+        String expText = (cand.getExperience() != null ? cand.getExperience().trim().toLowerCase() : "");
+        int scoreExp = 0;
+        if (!expText.isEmpty()) {
+            if (expText.contains("senior") || expText.contains("lead") || expText.contains("architecte")) scoreExp = 95;
+            else if (expText.contains("confirmé") || expText.contains("3") || expText.contains("4") || expText.contains("5")) scoreExp = 80;
+            else if (expText.contains("junior") || expText.contains("stage") || expText.length() > 20) scoreExp = 60;
+            else scoreExp = 40;
+        }
 
-        // 3. Analyse Formation
-        int scoreForm = 85;
-        String formText = (cand.getFormation() != null ? cand.getFormation().toLowerCase() : "");
-        if (formText.contains("ingénieur") || formText.contains("master") || formText.contains("doctorat")) scoreForm = 95;
-        else if (formText.contains("licence") || formText.contains("bachelor")) scoreForm = 82;
+        // 3. Analyse Formation (0 si non renseignée)
+        String formText = (cand.getFormation() != null ? cand.getFormation().trim().toLowerCase() : "");
+        int scoreForm = 0;
+        if (!formText.isEmpty()) {
+            if (formText.contains("ingénieur") || formText.contains("master") || formText.contains("doctorat")) scoreForm = 95;
+            else if (formText.contains("licence") || formText.contains("bachelor")) scoreForm = 75;
+            else scoreForm = 55;
+        }
 
-        // 4. Analyse Motivation
-        int scoreMotiv = 85;
+        // 4. Analyse Motivation (0 si vide)
         String motivText = (c.getLettreMotivation() != null ? c.getLettreMotivation().trim() : "");
+        int scoreMotiv = 0;
         if (motivText.length() > 250) scoreMotiv = 95;
-        else if (motivText.length() > 100) scoreMotiv = 88;
-        else if (motivText.length() > 30) scoreMotiv = 75;
-        else scoreMotiv = 60;
+        else if (motivText.length() > 100) scoreMotiv = 80;
+        else if (motivText.length() > 30) scoreMotiv = 60;
+        else if (!motivText.isEmpty()) scoreMotiv = 35;
 
-        // 5. Score Test Technique (si passé)
-        int finalTestScore = scoreTest != null ? scoreTest : 85;
+        // 5. Complétude réelle du profil
+        int filledFields = 0;
+        if (cand.getTitreProfil() != null && !cand.getTitreProfil().isBlank()) filledFields++;
+        if (cand.getCompetences() != null && !cand.getCompetences().isBlank()) filledFields++;
+        if (!expText.isEmpty()) filledFields++;
+        if (!formText.isEmpty()) filledFields++;
+        if (cand.getCvUrl() != null && !cand.getCvUrl().isBlank()) filledFields++;
+        int scoreProfil = Math.round((filledFields * 100f) / 5f);
 
-        // 6. Score Global Pondéré (0 à 100)
-        // Poids: Compétences (35%), Expérience (25%), Test (20%), Formation (10%), Motivation (10%)
-        double globalFloat = (scoreComp * 0.35) + (scoreExp * 0.25) + (finalTestScore * 0.20) + (scoreForm * 0.10) + (scoreMotiv * 0.10);
-        int scoreGlobal = (int) Math.round(globalFloat);
-        scoreGlobal = Math.max(55, Math.min(99, scoreGlobal));
-
-        // Note sur 20
+        // 6. Score Global Pondéré réel (inclut le test UNIQUEMENT s'il a été passé)
+        double globalFloat;
+        if (scoreTest != null) {
+            globalFloat = (scoreComp * 0.35) + (scoreExp * 0.20) + (scoreTest * 0.25) + (scoreForm * 0.10) + (scoreMotiv * 0.10);
+        } else {
+            globalFloat = (scoreComp * 0.45) + (scoreExp * 0.25) + (scoreForm * 0.15) + (scoreMotiv * 0.15);
+        }
+        int scoreGlobal = Math.max(0, Math.min(100, (int) Math.round(globalFloat)));
         double noteSur20 = Math.round((scoreGlobal / 5.0) * 10.0) / 10.0;
 
-        // Recommandation
+        int confidenceSignals = filledFields + (scoreTest != null ? 2 : 0) + (!motivText.isEmpty() ? 1 : 0);
+        int niveauConfiance = Math.min(100, Math.round((confidenceSignals * 100f) / 8f));
+
         String reco;
-        if (scoreGlobal >= 88) reco = "ACCEPTER";
-        else if (scoreGlobal >= 75) reco = "ENTRETIEN";
-        else if (scoreGlobal >= 65) reco = "A_EXAMINER";
+        if (scoreGlobal >= 80) reco = "ACCEPTER";
+        else if (scoreGlobal >= 60) reco = "ENTRETIEN";
+        else if (scoreGlobal >= 40) reco = "A_EXAMINER";
         else reco = "REFUSER";
 
-        // Points forts et pistes
         List<String> pointsForts = new ArrayList<>();
-        if (scoreComp >= 80) pointsForts.add("Excellente adéquation technique avec les technologies requises");
-        if (scoreExp >= 85) pointsForts.add("Parcours professionnel solide et réalisations vérifiables");
-        if (scoreTest != null && scoreTest >= 80) pointsForts.add("Excellente performance au test technique QCM (" + scoreTest + "%)");
-        if (scoreMotiv >= 85) pointsForts.add("Motivation claire et projet professionnel aligné avec le poste");
-        if (cand.getCvUrl() != null) pointsForts.add("Dossier complet avec CV PDF officiel disponible");
-        if (pointsForts.isEmpty()) pointsForts.add("Profil polyvalent et adaptable");
+        if (scoreComp >= 70) pointsForts.add("Bonne adéquation avec les compétences requises (" + trouvees.size() + "/" + reqSkills.size() + ")");
+        if (scoreExp >= 75) pointsForts.add("Expérience professionnelle renseignée et pertinente");
+        if (scoreTest != null && scoreTest >= 70) pointsForts.add("Résultat solide au test technique (" + scoreTest + "%)");
+        if (scoreMotiv >= 75) pointsForts.add("Lettre de motivation détaillée");
+        if (cand.getCvUrl() != null && !cand.getCvUrl().isBlank()) pointsForts.add("CV PDF joint au dossier");
 
         List<String> pistes = new ArrayList<>();
-        if (!manquantes.isEmpty()) pistes.add("Valider en entretien l'expérience pratique sur : " + String.join(", ", manquantes.subList(0, Math.min(3, manquantes.size()))));
-        if (scoreTest == null) pistes.add("Proposer le test technique QCM de l'offre pour valider le niveau");
-        if (pistes.isEmpty()) pistes.add("Planifier un échange de cadrage RH et présentation de l'équipe");
+        if (!manquantes.isEmpty()) pistes.add("Compétences manquantes à vérifier : " + String.join(", ", manquantes.subList(0, Math.min(5, manquantes.size()))));
+        if (scoreTest == null) pistes.add("Aucun test technique passé pour cette candidature");
+        if (cand.getCvUrl() == null || cand.getCvUrl().isBlank()) pistes.add("Aucun CV PDF joint");
+        if (expText.isEmpty()) pistes.add("Expérience non renseignée dans le profil");
 
         String synthese = String.format(
-            "Candidat avec une note IA de %.1f/20 (%d%% de matching). %s. Recommandation système : %s.",
-            noteSur20, scoreGlobal,
-            pointsForts.get(0),
-            reco.equals("ACCEPTER") ? "Proposition d'embauche recommandée" : (reco.equals("ENTRETIEN") ? "Entretien technique vivement conseillé" : "Étude approfondie requise")
+            "Note évaluée : %.1f/20 (%d%% de correspondance, confiance %d%%). Recommandation : %s.",
+            noteSur20, scoreGlobal, niveauConfiance, reco
         );
 
-        // Mettre à jour aussi le score de matching dans Candidature
         c.setScoreMatching(scoreGlobal);
         candidatureRepository.save(c);
 
@@ -606,10 +621,10 @@ public class TestEtEvaluationService {
         eval.setScoreExperience(scoreExp);
         eval.setScoreFormation(scoreForm);
         eval.setScoreMotivation(scoreMotiv);
-        eval.setScoreProfil(90);
+        eval.setScoreProfil(scoreProfil);
         eval.setScoreTest(scoreTest);
         eval.setRecommandation(reco);
-        eval.setNiveauConfiance(94);
+        eval.setNiveauConfiance(niveauConfiance);
         try {
             eval.setCompetencesTrouvees(objectMapper.writeValueAsString(trouvees));
             eval.setCompetencesManquantes(objectMapper.writeValueAsString(manquantes));
@@ -620,102 +635,6 @@ public class TestEtEvaluationService {
         eval.setDateEvaluation(LocalDateTime.now());
 
         return evaluationRepository.save(eval);
-    }
-
-    // =========================================================================
-    // GÉNÉRATION QUESTIONS TEST PAR IA (Templates intelligents par stack)
-    // =========================================================================
-
-    public List<QuestionDTO> genererQuestionsIa(Offre offre, String customCompetences) {
-        String stack = (offre.getCompetencesRequises() + " " + offre.getTitre() + " " + (customCompetences != null ? customCompetences : "")).toLowerCase();
-        List<QuestionDTO> qList = new ArrayList<>();
-
-        if (stack.contains("react") || stack.contains("front")) {
-            qList.add(new QuestionDTO(
-                1,
-                "En React 19 / 18, quelle est la fonction principale du hook useMemo ?",
-                List.of(
-                    "Déclencher un effet après chaque rendu",
-                    "Mémoriser le résultat d'un calcul coûteux pour éviter des re-calculs inutiles",
-                    "Créer une référence mutable persistante",
-                    "Gérer l'état local d'un composant asynchrone"
-                ),
-                1,
-                "useMemo permet de mettre en cache la valeur de retour d'une fonction tant que ses dépendances restent inchangées."
-            ));
-            qList.add(new QuestionDTO(
-                2,
-                "Dans TypeScript, quelle est la différence principale entre type et interface ?",
-                List.of(
-                    "type ne fonctionne qu'avec des chaînes de caractères",
-                    "interface supporte la fusion de déclarations (declaration merging) alors que type supporte les unions primitives et tuples",
-                    "interface est déprécié au profit de type en TypeScript 5",
-                    "Il n'y a aucune différence technique, ce sont des alias parfaits"
-                ),
-                1,
-                "Les interfaces permettent le merging automatique alors que les types permettent des compositions avancées (unions, intersections de primitives)."
-            ));
-        }
-
-        if (stack.contains("java") || stack.contains("spring") || stack.contains("backend")) {
-            qList.add(new QuestionDTO(
-                3,
-                "En Spring Boot 3 / Java 21, quelle annotation permet d'isoler une méthode dans une transaction avec rollback automatique sur RuntimeException ?",
-                List.of(
-                    "@Async",
-                    "@Transactional",
-                    "@Repository",
-                    "@CircuitBreaker"
-                ),
-                1,
-                "@Transactional délimite les frontières transactionnelles JPA/Hibernate et effectue un rollback sur Exception non vérifiée."
-            ));
-            qList.add(new QuestionDTO(
-                4,
-                "Quel est l'avantage majeur des Virtual Threads (Projet Loom) introduits dans Java 21 ?",
-                List.of(
-                    "Remplacer le Garbage Collector de la JVM",
-                    "Permettre des millions de threads légers gérés par la JVM sans saturer les threads de l'OS",
-                    "Accélérer les calculs mathématiques sur GPU",
-                    "Désactiver la sécurité par défaut de Java"
-                ),
-                1,
-                "Les Virtual Threads permettent une concurrence massive pour les opérations bloquantes d'E/S avec un coût mémoire infime."
-            ));
-        }
-
-        if (stack.contains("sql") || stack.contains("mysql") || stack.contains("data") || stack.contains("postgre")) {
-            qList.add(new QuestionDTO(
-                5,
-                "En SQL relationnel (MySQL/PostgreSQL), quelle clause permet de filtrer les résultats APRÈS un GROUP BY ?",
-                List.of(
-                    "WHERE",
-                    "ORDER BY",
-                    "HAVING",
-                    "DISTINCT"
-                ),
-                2,
-                "La clause HAVING filtre les groupes agrégés, tandis que WHERE filtre les lignes individuelles avant agrégation."
-            ));
-        }
-
-        // Compléter jusqu'à 5 questions si besoin
-        if (qList.size() < 5) {
-            qList.add(new QuestionDTO(
-                qList.size() + 1,
-                "Quelle commande Git permet d'intégrer les modifications d'une branche sans créer de commit de merge supplémentaire ?",
-                List.of(
-                    "git merge --no-ff",
-                    "git rebase",
-                    "git stash pop",
-                    "git reset --hard"
-                ),
-                1,
-                "git rebase réapplique les commits par-dessus la branche cible en créant un historique linéaire."
-            ));
-        }
-
-        return qList;
     }
 
     // =========================================================================

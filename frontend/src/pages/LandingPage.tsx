@@ -19,10 +19,10 @@ export const LandingPage: React.FC = () => {
   const [favoriIds, setFavoriIds] = useState<number[]>([]);
   const [appliedOfferIds, setAppliedOfferIds] = useState<number[]>([]);
   const [stats, setStats] = useState({
-    activeOffers: 6,
-    totalCompanies: 3,
-    totalCandidates: 3,
-    totalApplications: 4,
+    activeOffers: 0,
+    totalCompanies: 0,
+    totalCandidates: 0,
+    totalApplications: 0,
   });
 
   useEffect(() => {
@@ -132,37 +132,37 @@ export const LandingPage: React.FC = () => {
       name: 'Ingénierie & Tech',
       subtitle: 'Java 21, Spring Boot, React, Cloud & DevOps',
       icon: 'la la-code',
-      count: countByCategory('Ingénierie & Tech') || 3,
+      count: countByCategory('Ingénierie & Tech'),
     },
     {
       name: 'Data & IA',
       subtitle: 'Machine Learning, Data Science, Big Data & SQL',
       icon: 'la la-database',
-      count: countByCategory('Data & IA') || 2,
+      count: countByCategory('Data & IA'),
     },
     {
       name: 'Design & Produit',
       subtitle: 'UI/UX Design, Product Management, Design System',
       icon: 'la la-pencil-ruler',
-      count: countByCategory('Design & Produit') || 1,
+      count: countByCategory('Design & Produit'),
     },
     {
       name: 'Cybersécurité & Réseaux',
       subtitle: 'Sécurité Cloud, Pentest, Architecture Réseau',
       icon: 'la la-shield-alt',
-      count: 2,
+      count: countByCategory('Cybersécurité & Réseaux'),
     },
     {
       name: 'Finance & Fintech',
       subtitle: 'Analyse Financière, Paiements, Audit & Risques',
       icon: 'la la-coins',
-      count: 2,
+      count: countByCategory('Finance & Fintech'),
     },
     {
       name: 'Gestion de Projet & Agilité',
       subtitle: 'Scrum Master, Product Owner, Direction IT',
       icon: 'la la-rocket',
-      count: 2,
+      count: countByCategory('Gestion de Projet & Agilité'),
     },
   ];
 
@@ -262,16 +262,16 @@ export const LandingPage: React.FC = () => {
                 <div className="info_block" style={{ top: '40px', left: '-20px' }}>
                   <span className="icon la la-envelope"></span>
                   <p>
-                    {lang === 'ar' ? 'مقابلة مؤكدة' : 'Entretien confirmé'} <br />
-                    {lang === 'ar' ? 'ماري ديبوا' : 'Marie Dubois'}
+                    {lang === 'ar' ? 'مقابلات مباشرة' : 'Entretiens en direct'} <br />
+                    {lang === 'ar' ? 'تخطيط آمن وموثق' : 'Planification sécurisée'}
                   </p>
                 </div>
 
                 {/* Info Block Three */}
                 <div className="info_block_three" style={{ bottom: '120px', right: '-10px' }}>
                   <span className="icon la la-briefcase"></span>
-                  <p>Nova Studio</p>
-                  <span className="sub-text">{lang === 'ar' ? 'شركة موثقة ومحققة' : 'Entreprise Vérifiée'}</span>
+                  <p>{stats.totalCompanies} {lang === 'ar' ? 'شركة' : 'entreprises'}</p>
+                  <span className="sub-text">{lang === 'ar' ? 'عروض عمل حقيقية' : 'Recruteurs actifs'}</span>
                   <span className="right_icon fa fa-check"></span>
                 </div>
 

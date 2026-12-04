@@ -943,27 +943,6 @@ export const JobDetailPage: React.FC = () => {
               <h4 style={{ margin: 0, fontWeight: 600 }}>Postuler : {offre.titre}</h4>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <button
-                  type="button"
-                  onClick={async () => {
-                    setLettreMotivation(
-                      `Madame, Monsieur,\n\nFort(e) d'une solide expérience sur les technologies requises pour le poste de « ${offre.titre} » chez ${offre.nomEntreprise}, je souhaite mettre mes compétences techniques et mon sens du produit au service de votre équipe.\n\nDisponible rapidement pour un entretien technique, je vous joins mon CV PDF à jour.`
-                    );
-                    if (!customCvUrl && !candidat?.cvUrl) {
-                      try {
-                        const res = await api.post('/api/files/demo-cv');
-                        setCustomCvUrl(res.data?.url || '/api/files/cv/cv-marie-dubois.pdf');
-                      } catch {
-                        setCustomCvUrl('/api/files/cv/cv-marie-dubois.pdf');
-                      }
-                    }
-                    toast.success('Lettre de motivation et CV PDF prêts en 1 clic !');
-                  }}
-                  className="theme-btn btn-style-three"
-                  style={{ padding: '6px 12px', fontSize: '12px', border: 'none', cursor: 'pointer', fontWeight: 700 }}
-                >
-                  ⚡ Pré-remplir Candidature (1 clic)
-                </button>
-                <button
                   onClick={() => setShowApplyModal(false)}
                   style={{ fontSize: '20px', fontWeight: 700, background: 'none', border: 'none', cursor: 'pointer' }}
                 >

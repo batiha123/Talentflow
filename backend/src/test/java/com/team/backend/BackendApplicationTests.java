@@ -2,8 +2,13 @@ package com.team.backend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.team.backend.dto.CandidatureDTO;
+import com.team.backend.dto.EntretienDTO;
 import com.team.backend.dto.OffreDTO;
+import com.team.backend.dto.UtilisateurDTO;
+import com.team.backend.entity.EmailVerificationCode;
+import com.team.backend.entity.RoleUtilisateur;
 import com.team.backend.entity.StatutCandidature;
+import com.team.backend.repository.EmailVerificationCodeRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -13,6 +18,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Map;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -28,6 +35,9 @@ class BackendApplicationTests {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private EmailVerificationCodeRepository verificationCodeRepository;
 
     private static final String CANDIDAT_TOKEN = "Bearer dev-token:uid-candidat-1:marie.dubois@talentflow.io:Marie Dubois";
     private static final String ENTREPRISE_TOKEN = "Bearer dev-token:uid-entreprise-1:recrutement@novastudio.io:Sophie Mercier";
@@ -49,12 +59,11 @@ class BackendApplicationTests {
                 .header("Authorization", CANDIDAT_TOKEN))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.user.email").value("marie.dubois@talentflow.io"))
-            .andExpect(jsonPath("$.user.role").value("CANDIDAT"))
-            .andExpect(jsonPath("$.candidat.competences").exists());
+            .andExpect(jsonPath("$.user.role").value("CANDIDAT"));
     }
 
     @Test
-    void shouldPreventDuplicateApplicationAndAllowNewApplication() throws Exception {
+    void shouldPreventDuplicateApplicationAndEnforceStateMachine() throws Exception {
         // Offer 1 already applied by Candidat 1 in DataSeeder -> should return 409 CONFLICT
         CandidatureDTO.CreateRequest duplicateReq = new CandidatureDTO.CreateRequest(1L, "Test doublon", null);
         mockMvc.perform(post("/api/candidatures")
@@ -71,23 +80,116 @@ class BackendApplicationTests {
                 .content(objectMapper.writeValueAsString(validReq)))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.statut").value("EN_ATTENTE"));
+
+        // Refuse candidature 1 -> 200 OK
+        CandidatureDTO.UpdateStatutRequest refuseReq = new CandidatureDTO.UpdateStatutRequest(
+            StatutCandidature.REFUSEE,
+            "Profil non retenu."
+        );
+        mockMvc.perform(patch("/api/candidatures/1/statut")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(refuseReq)))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.statut").value("REFUSEE"));
+
+        // Attempt to ACCEPT after REFUSE -> MUST BE REJECTED with 400 BAD REQUEST
+        CandidatureDTO.UpdateStatutRequest acceptAfterRefuse = new CandidatureDTO.UpdateStatutRequest(
+            StatutCandidature.ACCEPTEE,
+            "Tentative invalide"
+        );
+        mockMvc.perform(patch("/api/candidatures/1/statut")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(acceptAfterRefuse)))
+            .andExpect(status().isBadRequest());
+
+        // Attempt to schedule interview on REFUSED candidature -> MUST BE REJECTED with 400
+        EntretienDTO.CreateRequest interviewOnRefused = new EntretienDTO.CreateRequest(
+            1L,
+            LocalDateTime.now().plusDays(2),
+            "Visioconférence",
+            "https://meet.jit.si/test",
+            null
+        );
+        mockMvc.perform(post("/api/entretiens")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(interviewOnRefused)))
+            .andExpect(status().isBadRequest());
     }
 
     @Test
-    void shouldEnforceRoleBasedAccessControlForCompanyAndAdmin() throws Exception {
-        // Candidate cannot access Admin endpoints -> 403 FORBIDDEN
-        mockMvc.perform(get("/api/admin/users")
-                .header("Authorization", CANDIDAT_TOKEN))
+    void shouldRejectPastInterviewDateAndInvalidOffers() throws Exception {
+        // Scheduling interview on another company's candidature -> 403 FORBIDDEN
+        EntretienDTO.CreateRequest pastInterview = new EntretienDTO.CreateRequest(
+            2L,
+            LocalDateTime.now().minusDays(1),
+            "Visioconférence",
+            "https://meet.jit.si/past",
+            null
+        );
+        mockMvc.perform(post("/api/entretiens")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(pastInterview)))
             .andExpect(status().isForbidden());
 
-        // Admin can access Admin endpoints -> 200 OK
-        mockMvc.perform(get("/api/admin/users")
-                .header("Authorization", ADMIN_TOKEN))
-            .andExpect(status().isOk())
-            .andExpect(jsonPath("$.content").isArray());
+        // Scheduling interview in the past (authorized actor) -> MUST BE REJECTED with 400
+        mockMvc.perform(post("/api/entretiens")
+                .header("Authorization", ADMIN_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(pastInterview)))
+            .andExpect(status().isBadRequest());
 
-        // Company can create a new job offer -> 201 CREATED
-        OffreDTO.SaveRequest newOffer = new OffreDTO.SaveRequest(
+        // Offer with salaireMax < salaire -> MUST BE REJECTED with 400
+        OffreDTO.SaveRequest invertedSalary = new OffreDTO.SaveRequest(
+            "Backend Engineer Test Salary",
+            "Description valide de plus de dix caractères.",
+            null,
+            null,
+            "Paris, France",
+            "Hybride",
+            "Ingénierie & Tech",
+            "CDI",
+            "Confirmé",
+            "Java",
+            new BigDecimal("80000"),
+            new BigDecimal("50000"),
+            LocalDate.now().plusDays(30),
+            null
+        );
+        mockMvc.perform(post("/api/offres")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(invertedSalary)))
+            .andExpect(status().isBadRequest());
+
+        // Offer with past expiration date -> MUST BE REJECTED with 400
+        OffreDTO.SaveRequest pastExp = new OffreDTO.SaveRequest(
+            "Backend Engineer Past Exp",
+            "Description valide de plus de dix caractères.",
+            null,
+            null,
+            "Paris, France",
+            "Hybride",
+            "Ingénierie & Tech",
+            "CDI",
+            "Confirmé",
+            "Java",
+            new BigDecimal("50000"),
+            new BigDecimal("65000"),
+            LocalDate.now().minusDays(2),
+            null
+        );
+        mockMvc.perform(post("/api/offres")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(pastExp)))
+            .andExpect(status().isBadRequest());
+
+        // Valid offer creation -> 201 CREATED, then duplicate title -> 409 CONFLICT
+        OffreDTO.SaveRequest validOffer = new OffreDTO.SaveRequest(
             "Cloud Platform Engineer (AWS / Kubernetes)",
             "Concevez et opérez notre infrastructure multi-régions.",
             "Automatisation Terraform et observabilité.",
@@ -100,26 +202,92 @@ class BackendApplicationTests {
             "AWS, Kubernetes, Terraform, Docker",
             new BigDecimal("60000"),
             new BigDecimal("72000"),
-            null,
+            LocalDate.now().plusDays(30),
             null
         );
         mockMvc.perform(post("/api/offres")
                 .header("Authorization", ENTREPRISE_TOKEN)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(newOffer)))
-            .andExpect(status().isCreated())
-            .andExpect(jsonPath("$.titre").value("Cloud Platform Engineer (AWS / Kubernetes)"));
+                .content(objectMapper.writeValueAsString(validOffer)))
+            .andExpect(status().isCreated());
 
-        // Company can update application status on its own offer -> 200 OK
-        CandidatureDTO.UpdateStatutRequest statusReq = new CandidatureDTO.UpdateStatutRequest(
-            StatutCandidature.ACCEPTEE,
-            "Proposition validée suite au test technique."
-        );
-        mockMvc.perform(patch("/api/candidatures/1/statut")
+        mockMvc.perform(post("/api/offres")
                 .header("Authorization", ENTREPRISE_TOKEN)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(statusReq)))
+                .content(objectMapper.writeValueAsString(validOffer)))
+            .andExpect(status().isConflict());
+    }
+
+    @Test
+    void shouldRequireVerifiedEmailOtpAndVerifyPasswordOnLogin() throws Exception {
+        String newEmail = "qa.tester@example.com";
+
+        // Attempt to register WITHOUT verified OTP -> 400 BAD REQUEST
+        UtilisateurDTO.SyncRequest unverifiedReq = new UtilisateurDTO.SyncRequest(
+            null, "QA Tester", newEmail, "Secret123!", "000000", null,
+            RoleUtilisateur.CANDIDAT, null, null, "QA Engineer", null, null
+        );
+        mockMvc.perform(post("/api/users/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(unverifiedReq)))
+            .andExpect(status().isBadRequest());
+
+        // Persist a real OTP in DB and verify it through /api/auth/verify-code
+        verificationCodeRepository.save(new EmailVerificationCode(newEmail, "654321", LocalDateTime.now().plusMinutes(10)));
+
+        mockMvc.perform(post("/api/auth/verify-code")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("email", newEmail, "code", "654321"))))
             .andExpect(status().isOk())
-            .andExpect(jsonPath("$.statut").value("ACCEPTEE"));
+            .andExpect(jsonPath("$.verified").value(true));
+
+        // Now register with verified OTP -> 201 CREATED
+        UtilisateurDTO.SyncRequest verifiedReq = new UtilisateurDTO.SyncRequest(
+            null, "QA Tester", newEmail, "Secret123!", "654321", null,
+            RoleUtilisateur.CANDIDAT, null, null, "QA Engineer", null, null
+        );
+        mockMvc.perform(post("/api/users/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(verifiedReq)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.user.email").value(newEmail));
+
+        // Duplicate registration with same email -> 409 CONFLICT
+        mockMvc.perform(post("/api/users/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(verifiedReq)))
+            .andExpect(status().isConflict());
+
+        // Login with WRONG password -> 401 UNAUTHORIZED
+        mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("email", newEmail, "password", "WrongPass!"))))
+            .andExpect(status().isUnauthorized());
+
+        // Login with CORRECT password -> 200 OK
+        mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("email", newEmail, "password", "Secret123!"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.user.email").value(newEmail))
+            .andExpect(jsonPath("$.token").exists());
+    }
+
+    @Test
+    void shouldEnforceRoleBasedAccessControlAndLockEvaluations() throws Exception {
+        // Unauthenticated cannot access evaluations-tests anymore -> 401/403
+        mockMvc.perform(get("/api/evaluations-tests/entreprise"))
+            .andExpect(status().isForbidden());
+
+        // Candidate cannot access Admin endpoints -> 403 FORBIDDEN
+        mockMvc.perform(get("/api/admin/users")
+                .header("Authorization", CANDIDAT_TOKEN))
+            .andExpect(status().isForbidden());
+
+        // Admin can access Admin endpoints -> 200 OK
+        mockMvc.perform(get("/api/admin/users")
+                .header("Authorization", ADMIN_TOKEN))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.content").isArray());
     }
 }

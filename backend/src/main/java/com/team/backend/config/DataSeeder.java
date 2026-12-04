@@ -6,6 +6,7 @@ import com.team.backend.repository.*;
 import org.springframework.boot.CommandLineRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 
 @Configuration
+@Profile("dev")
 public class DataSeeder {
 
     @Bean
@@ -42,8 +44,6 @@ public class DataSeeder {
                 if (utilisateurRepository.count() == 0) {
                     seedInitialData();
                 }
-                syncLegacyMySqlTables(jdbcTemplate);
-                enrichAndEnsureVisibleData(jdbcTemplate);
             }
 
             private String fixMojibake(String s) {

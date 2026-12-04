@@ -1018,7 +1018,7 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
   actions,
   children,
 }) => {
-  const { user, candidat, entreprise, loading, logout, loginAsDemoRole } = useAuth();
+  const { user, candidat, entreprise, loading, logout } = useAuth();
   const { lang, toggleLang, t } = useLanguage();
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1045,18 +1045,20 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
 
   useEffect(() => {
     if (!loading && !user) {
-      if (typeof window !== 'undefined') {
-        const path = window.location.pathname.toLowerCase();
-        if (path.includes('admin')) {
-          loginAsDemoRole('ADMIN').catch(() => {});
-        } else if (path.includes('entreprise')) {
-          loginAsDemoRole('ENTREPRISE').catch(() => {});
-        } else if (path.includes('candidat')) {
-          loginAsDemoRole('CANDIDAT').catch(() => {});
-        }
+      navigate('/auth?mode=login', { replace: true });
+      return;
+    }
+    if (!loading && user && typeof window !== 'undefined') {
+      const path = window.location.pathname.toLowerCase();
+      if (path.includes('/admin') && user.role !== 'ADMIN') {
+        navigate(user.role === 'ENTREPRISE' ? '/entreprise' : '/candidat', { replace: true });
+      } else if (path.includes('/entreprise') && user.role !== 'ENTREPRISE' && user.role !== 'ADMIN') {
+        navigate('/candidat', { replace: true });
+      } else if (path.includes('/candidat') && user.role !== 'CANDIDAT' && user.role !== 'ADMIN') {
+        navigate('/entreprise', { replace: true });
       }
     }
-  }, [loading, user]);
+  }, [loading, user, navigate]);
 
   if (loading || !user) {
     return (

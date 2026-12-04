@@ -33,6 +33,12 @@ public class Utilisateur {
     @Column(nullable = false)
     private boolean actif = true;
 
+    @Column(name = "password_hash", length = 255)
+    private String passwordHash;
+
+    @Column(name = "email_verifie", nullable = false)
+    private boolean emailVerifie = false;
+
     public Utilisateur() {}
 
     public Utilisateur(String firebaseUid, String nom, String email, String telephone, RoleUtilisateur role) {
@@ -68,4 +74,10 @@ public class Utilisateur {
 
     public boolean isActif() { return actif; }
     public void setActif(boolean actif) { this.actif = actif; }
+
+    public String getPasswordHash() { return passwordHash; }
+    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+
+    public boolean isEmailVerifie() { return emailVerifie; }
+    public void setEmailVerifie(boolean emailVerifie) { this.emailVerifie = emailVerifie; }
 }
