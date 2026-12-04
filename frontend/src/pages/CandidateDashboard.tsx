@@ -6,7 +6,7 @@ import {
   showProfessionalSuccessModal,
 } from '../services/alertService';
 import { useAuth } from '../contexts/AuthContext';
-import api from '../services/api';
+import api, { resolveFileUrl } from '../services/api';
 import { Candidature, Entretien, Favori, Offre, Recherche, PassageTest, TestTechnique, EvaluationIA } from '../types';
 import { DashboardLayout } from '../layouts/MainLayouts';
 import {
@@ -108,23 +108,19 @@ export const CandidateDashboard: React.FC = () => {
       setRecommendedOffres(Array.isArray(offresRes.data?.content) ? offresRes.data.content : (Array.isArray(offresRes.data) ? offresRes.data : []));
       setPassagesTests(Array.isArray(passagesRes.data) ? passagesRes.data : []);
 
-      const evals: Record<number, EvaluationIA> = {};
       const testsMap: Record<number, TestTechnique> = {};
       await Promise.all(
-        myApps.map(async (app) => {
-          try {
-            const [evRes, testRes] = await Promise.all([
-              api.get(`/api/evaluations-tests/candidature/${app.id}`).catch(() => null),
-              api.get(`/api/evaluations-tests/tests/offre/${app.offreId}`).catch(() => null),
-            ]);
-            if (evRes?.data) evals[app.id] = evRes.data;
-            if (testRes?.data && testRes.data.length > 0) {
-              testsMap[app.id] = testRes.data[0];
-            }
-          } catch {}
-        })
+        myApps
+          .filter((app) => !['RETIREE', 'REFUSEE', 'ACCEPTEE'].includes(app.statut))
+          .map(async (app) => {
+            try {
+              const testRes = await api.get(`/api/evaluations-tests/tests/offre/${app.offreId}`).catch(() => null);
+              if (testRes?.data && testRes.data.length > 0) {
+                testsMap[app.id] = testRes.data[0];
+              }
+            } catch {}
+          })
       );
-      setEvaluationsIA(evals);
       setAvailableTests(testsMap);
     } catch {
       // ignore
@@ -132,100 +128,30 @@ export const CandidateDashboard: React.FC = () => {
   };
 
   const handleStartTest = async (c: Candidature) => {
+    const existingPassage = passagesTests.find((p) => p.candidatureId === c.id);
+    if (!existingPassage && ['RETIREE', 'REFUSEE', 'ACCEPTEE'].includes(c.statut)) {
+      toast.warning('Impossible de passer un test technique pour une candidature clôturée ou retirée.');
+      return;
+    }
+
     setLoadingTest(c.id);
     try {
       let test: TestTechnique | null = availableTests[c.id] || null;
       if (!test) {
-        try {
-          const res = await api.get(`/api/evaluations-tests/tests/offre/${c.offreId}`);
-          test = (res.data && res.data.length > 0) ? res.data[0] : null;
-        } catch {
-          // En cas de non disponibilité API temporaire
-        }
+        const res = await api.get(`/api/evaluations-tests/tests/offre/${c.offreId}`);
+        test = (res.data && res.data.length > 0) ? res.data[0] : null;
       }
 
       if (!test || !test.questions || test.questions.length === 0) {
-        test = {
-          id: 1000 + c.offreId,
-          offreId: c.offreId,
-          offreTitre: c.offreTitre,
-          nomEntreprise: c.nomEntreprise,
-          titre: `Évaluation Technique IA - ${c.offreTitre}`,
-          description: `Test d'aptitude technique pour le poste de ${c.offreTitre}`,
-          dureeMinutes: 20,
-          scoreMinimum: 60,
-          genereParIa: true,
-          dateCreation: new Date().toISOString(),
-          questions: [
-            {
-              id: 1,
-              question: `Quelle compétence essentielle est primordiale pour le rôle de ${c.offreTitre} ?`,
-              options: [
-                'Concevoir une architecture modulaire, robuste et maintenable',
-                'Supprimer la journalisation et ignorer les exceptions',
-                'Désactiver la sécurité des accès API',
-                'Utiliser des versions obsolètes sans support',
-              ],
-              bonneReponse: 0,
-              explication: 'La conception modulaire et la rigueur architecturale garantissent la scalabilité.',
-            },
-            {
-              id: 2,
-              question: 'Quelle méthode garantit l’intégrité transactionnelle dans les bases de données SQL ?',
-              options: [
-                'Respect des propriétés ACID (Atomicité, Cohérence, Isolation, Durabilité)',
-                'Ignorer les transactions et écrire directement sur le disque',
-                'Désactiver les clés étrangères pour gagner en rapidité',
-                'Sauvegarder les données uniquement en mémoire vive',
-              ],
-              bonneReponse: 0,
-              explication: 'Les principes ACID sont indispensables pour la consistance des données métier.',
-            },
-            {
-              id: 3,
-              question: 'En architecture logicielle moderne, comment optimiser les performances des API ?',
-              options: [
-                'Pagination côté serveur, DTOs allégés et mise en cache des requêtes fréquentes',
-                'Renvoyer toute la base de données à chaque chargement de page',
-                'Effectuer 100 requêtes synchrones par seconde',
-                'Désactiver le format JSON',
-              ],
-              bonneReponse: 0,
-              explication: 'La pagination et les DTOs spécifiques minimisent la charge réseau et mémoire.',
-            },
-            {
-              id: 4,
-              question: 'Quelle est la bonne pratique pour sécuriser les clés et secrets d’application ?',
-              options: [
-                'Variables d’environnement chiffrées et gestionnaire de secrets (Vault/KMS)',
-                'Écrire les secrets en clair dans le code source GitHub',
-                'Les stocker dans des fichiers texte non protégés',
-                'Désactiver tout mot de passe',
-              ],
-              bonneReponse: 0,
-              explication: 'Les secrets doivent toujours être injectés via des variables d’environnement chiffrées.',
-            },
-            {
-              id: 5,
-              question: 'Dans un pipeline CI/CD automatisé, quel est le rôle premier des tests unitaires et d’intégration ?',
-              options: [
-                'Détecter immédiatement les régressions avant tout déploiement en production',
-                'Ralentir volontairement la mise en production',
-                'Remplacer complètement la documentation technique',
-                'Supprimer le besoin de sauvegardes',
-              ],
-              bonneReponse: 0,
-              explication: 'Les tests automatisés garantissent la non-régression à chaque commit.',
-            },
-          ],
-        };
+        toast.info('Aucun test technique publié par l’entreprise pour cette offre.');
+        return;
       }
 
       setActiveTestModal(test);
       setActiveCandidatureForTest(c);
       setCandidateAnswers(new Array(test.questions.length).fill(-1));
       setCurrentQuestionIdx(0);
-      setTestResult(null);
+      setTestResult(existingPassage || null);
     } catch (err: any) {
       toast.error(err, 'Lancement du test technique');
     } finally {
@@ -261,36 +187,10 @@ export const CandidateDashboard: React.FC = () => {
           : (lang === 'ar' ? 'اكتمل الاختبار التقني' : 'Test Technique Terminé'),
         lang === 'ar'
           ? `نتيجتك : ${res.data.score}% (${res.data.bonnesReponses}/${res.data.totalQuestions} إجابة صحيحة). تم إرسال نتيجتك لمسؤول التوظيف.`
-          : `Votre score : ${res.data.score}% (${res.data.bonnesReponses}/${res.data.totalQuestions} bonnes réponses). Le résultat et votre note ont été transmis à l'entreprise.`
+          : `Votre score : ${res.data.score}% (${res.data.bonnesReponses}/${res.data.totalQuestions} bonnes réponses). Le résultat a été transmis à l'entreprise.`
       );
-    } catch {
-      // Calcul local immédiat fiable
-      const questions = activeTestModal.questions || [];
-      let bonnes = 0;
-      questions.forEach((q, idx) => {
-        if (candidateAnswers[idx] === q.bonneReponse) bonnes++;
-      });
-      const score = questions.length > 0 ? Math.round((bonnes * 100) / questions.length) : 80;
-      const localResult: PassageTest = {
-        id: Date.now(),
-        candidatureId: activeCandidatureForTest.id,
-        testId: activeTestModal.id,
-        score,
-        bonnesReponses: bonnes,
-        totalQuestions: questions.length,
-        reussi: score >= 60,
-        datePassage: new Date().toISOString(),
-      } as any;
-      setTestResult(localResult);
-      setPassagesTests((prev) => [localResult, ...prev.filter((p) => p.candidatureId !== activeCandidatureForTest.id)]);
-      await showProfessionalSuccessModal(
-        localResult.reussi
-          ? (lang === 'ar' ? 'تهانينا ! تم اجتياز الاختبار بنجاح 🎉' : 'Félicitations ! Test Validé 🎉')
-          : (lang === 'ar' ? 'اكتمل الاختبار التقني' : 'Test Technique Terminé'),
-        lang === 'ar'
-          ? `نتيجتك : ${score}% (${bonnes}/${questions.length} إجابة صحيحة). تم حفظ التقييم بنجاح.`
-          : `Votre score : ${score}% (${bonnes}/${questions.length} bonnes réponses). Votre évaluation technique a été enregistrée avec succès.`
-      );
+    } catch (err: any) {
+      toast.error(err, 'Soumission du test technique');
     } finally {
       setSubmittingTest(false);
     }
@@ -728,9 +628,11 @@ export const CandidateDashboard: React.FC = () => {
               >
                 <option value="ALL">Tous les statuts</option>
                 <option value="EN_ATTENTE">En attente</option>
+                <option value="EN_COURS_EXAMEN">En cours d’examen</option>
                 <option value="ENTRETIEN">Entretien planifié</option>
                 <option value="ACCEPTEE">Acceptée</option>
                 <option value="REFUSEE">Refusée</option>
+                <option value="RETIREE">Retirée</option>
               </select>
             </div>
           </div>
@@ -741,7 +643,6 @@ export const CandidateDashboard: React.FC = () => {
                   <tr>
                     <th>Offre d’emploi & Retour Recruteur</th>
                     <th>Date de candidature</th>
-                    <th>Compatibilité</th>
                     <th>Statut</th>
                     <th>Actions</th>
                   </tr>
@@ -749,13 +650,8 @@ export const CandidateDashboard: React.FC = () => {
                 <tbody>
                   {(Array.isArray(filteredApplications) ? filteredApplications : []).map((app) => {
                     const passage = Array.isArray(passagesTests) ? passagesTests.find((p) => p.candidatureId === app.id) : null;
-                    const evalIA = evaluationsIA[app.id];
-                    const isAccepted =
-                      app.statut === 'ACCEPTEE' ||
-                      app.statut === 'Acceptée' ||
-                      app.statut === 'ACCEPTÉE' ||
-                      app.statut?.toString().toUpperCase().includes('ACCEPT') ||
-                      app.noteRecruteur?.toLowerCase().includes('accept');
+                    const availableTest = availableTests[app.id];
+                    const isClosed = ['RETIREE', 'REFUSEE', 'ACCEPTEE'].includes(app.statut);
                     return (
                       <tr key={app.id}>
                         <td>
@@ -772,9 +668,9 @@ export const CandidateDashboard: React.FC = () => {
                               💬 Note du recruteur : {app.noteRecruteur}
                             </div>
                           )}
-                          <div style={{ marginTop: '8px' }}>
-                            {passage ? (
-                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          {(passage || (!isClosed && availableTest)) && (
+                            <div style={{ marginTop: '8px' }}>
+                              {passage ? (
                                 <span
                                   style={{
                                     display: 'inline-flex',
@@ -792,79 +688,36 @@ export const CandidateDashboard: React.FC = () => {
                                     ? (lang === 'ar' ? '✓ تم اجتياز الاختبار' : '✓ Test réussi')
                                     : (lang === 'ar' ? '✗ اختبار غير مكتمل' : '✗ Test non validé')} : {passage.score}% ({passage.bonnesReponses}/{passage.totalQuestions})
                                 </span>
+                              ) : (
                                 <button
                                   type="button"
+                                  disabled={loadingTest === app.id}
                                   onClick={() => handleStartTest(app)}
-                                  className="theme-btn btn-style-three"
-                                  style={{ padding: '3px 8px', fontSize: '11px', border: 'none', cursor: 'pointer' }}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: '6px',
+                                    background: 'linear-gradient(135deg, #4f46e5, #6366f1)',
+                                    color: '#fff',
+                                    border: 'none',
+                                    borderRadius: '10px',
+                                    padding: '5px 12px',
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    boxShadow: '0 2px 8px rgba(99, 102, 241, 0.25)',
+                                  }}
                                 >
-                                  👁️ {lang === 'ar' ? 'مراجعة QCM' : 'Revoir le QCM'}
+                                  <i className="la la-laptop-code" style={{ fontSize: '14px' }}></i>
+                                  {loadingTest === app.id
+                                    ? (lang === 'ar' ? 'جارٍ إعداد الاختبار...' : 'Chargement du test...')
+                                    : (lang === 'ar' ? '📝 إجراء الاختبار التقني QCM' : '📝 Passer le test technique QCM')}
                                 </button>
-                              </div>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled={loadingTest === app.id}
-                                onClick={() => handleStartTest(app)}
-                                style={{
-                                  display: 'inline-flex',
-                                  alignItems: 'center',
-                                  gap: '6px',
-                                  background: 'linear-gradient(135deg, #4f46e5, #6366f1)',
-                                  color: '#fff',
-                                  border: 'none',
-                                  borderRadius: '10px',
-                                  padding: '5px 12px',
-                                  fontSize: '11px',
-                                  fontWeight: 700,
-                                  cursor: 'pointer',
-                                  boxShadow: '0 2px 8px rgba(99, 102, 241, 0.25)',
-                                }}
-                              >
-                                <i className="la la-laptop-code" style={{ fontSize: '14px' }}></i>
-                                {loadingTest === app.id
-                                  ? (lang === 'ar' ? 'جارٍ إعداد الاختبار...' : 'Préparation du test...')
-                                  : (lang === 'ar' ? '📝 إجراء الاختبار التقني QCM' : '📝 Passer le test technique QCM')}
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                        <td>{new Date(app.dateCandidature).toLocaleDateString('fr-FR')}</td>
-                        <td>
-                          {evalIA ? (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
-                              <span
-                                style={{
-                                  background: 'linear-gradient(135deg, #ede9fe, #ddd6fe)',
-                                  color: '#5b21b6',
-                                  padding: '3px 8px',
-                                  borderRadius: '12px',
-                                  fontWeight: 800,
-                                  fontSize: '11px',
-                                  display: 'inline-block',
-                                }}
-                              >
-                                ⭐ {lang === 'ar' ? 'تقييم الملف' : 'Score dossier'} : {evalIA.noteSur20}/20
-                              </span>
-                              <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>
-                                {lang === 'ar' ? 'نسبة التطابق' : 'Matching'} : {evalIA.scoreGlobal}%
-                              </span>
+                              )}
                             </div>
-                          ) : (
-                            <span
-                              style={{
-                                background: 'rgba(25, 103, 210, 0.1)',
-                                color: '#1967d2',
-                                padding: '4px 10px',
-                                borderRadius: '14px',
-                                fontWeight: 600,
-                                fontSize: '12px',
-                              }}
-                            >
-                              {app.scoreMatching || 88}%
-                            </span>
                           )}
                         </td>
+                        <td>{new Date(app.dateCandidature).toLocaleDateString('fr-FR')}</td>
                         <td>
                           <StatusBadge status={app.statut} />
                         </td>
@@ -892,7 +745,7 @@ export const CandidateDashboard: React.FC = () => {
                               {(app.cvUrlSpecifique || candidat?.cvUrl) && (
                                 <li>
                                   <a
-                                    href={app.cvUrlSpecifique || candidat?.cvUrl || '#'}
+                                    href={resolveFileUrl(app.cvUrlSpecifique || candidat?.cvUrl)}
                                     target="_blank"
                                     rel="noreferrer"
                                     data-text="Ouvrir le CV PDF envoyé"
@@ -912,7 +765,7 @@ export const CandidateDashboard: React.FC = () => {
                                   </a>
                                 </li>
                               )}
-                              {app.statut === 'EN_ATTENTE' && (
+                              {!isClosed && (
                                 <li>
                                   <button
                                     onClick={() => handleWithdrawApplication(app.id)}
@@ -945,9 +798,9 @@ export const CandidateDashboard: React.FC = () => {
             <div className="ls-widget">
               <div className="tabs-box">
                 <div className="widget-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <h4>Mes Évaluations & Tests Techniques IA ({passagesTests.length})</h4>
-                  <span style={{ fontSize: '13px', color: '#6366f1', fontWeight: 600 }}>
-                    ⚡ Évaluations automatiques certifiées par le recruteur
+                  <h4>Mes Tests Techniques ({passagesTests.length})</h4>
+                  <span style={{ fontSize: '13px', color: '#4f46e5', fontWeight: 600 }}>
+                    QCM techniques publiés par les entreprises
                   </span>
                 </div>
                 <div className="widget-content">
@@ -973,137 +826,136 @@ export const CandidateDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* SECTION : TESTS TECHNIQUES DE VOS CANDIDATURES */}
+                  {/* SECTION : TESTS TECHNIQUES PUBLIÉS POUR VOS CANDIDATURES ACTIVES */}
                   <div style={{ marginBottom: '36px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
-                      <div>
-                        <h5 style={{ fontWeight: 800, color: '#0f172a', margin: 0 }}>
-                          🎯 Tests Techniques de vos Postes Candidatés ({candidatures.length})
-                        </h5>
-                        <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
-                          Retrouvez ci-dessous les tests techniques QCM publiés par les recruteurs pour vos candidatures.
-                        </p>
-                      </div>
-                    </div>
+                    {(() => {
+                      const eligibleApps = (Array.isArray(candidatures) ? candidatures : []).filter((app) => {
+                        const hasPublishedTest = !!availableTests[app.id];
+                        const isActiveApp = !['RETIREE', 'REFUSEE', 'ACCEPTEE'].includes(app.statut);
+                        return hasPublishedTest && isActiveApp;
+                      });
+                      return (
+                        <>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
+                            <div>
+                              <h5 style={{ fontWeight: 800, color: '#0f172a', margin: 0 }}>
+                                🎯 Tests Techniques Disponibles ({eligibleApps.length})
+                              </h5>
+                              <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
+                                Seuls les tests QCM publiés par les entreprises pour vos candidatures actives apparaissent ici.
+                              </p>
+                            </div>
+                          </div>
 
-                    {candidatures.length === 0 ? (
-                      <div style={{ padding: '24px', background: '#f8fafc', borderRadius: '12px', textAlign: 'center', border: '1px dashed #cbd5e1' }}>
-                        <p style={{ margin: 0, color: '#64748b', fontSize: '14px' }}>
-                          Vous n'avez pas encore postulé à une offre d'emploi. Postulez pour débloquer le test technique de l'entreprise !
-                        </p>
-                        <Link to="/offres" className="theme-btn btn-style-one" style={{ marginTop: '10px', display: 'inline-block' }}>
-                          Parcourir les offres
-                        </Link>
-                      </div>
-                    ) : (
-                      <div className="table-outer">
-                        <table className="default-table manage-job-table">
-                          <thead>
-                            <tr>
-                              <th>Test Technique</th>
-                              <th>Poste & Entreprise</th>
-                              <th>Durée & Seuil</th>
-                              <th>Statut</th>
-                              <th style={{ textAlign: 'right' }}>Action</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {(Array.isArray(candidatures) ? candidatures : []).map((app) => {
-                              const passage = Array.isArray(passagesTests) ? passagesTests.find((p) => p.candidatureId === app.id) : null;
-                              const testOffre = availableTests[app.id];
-                              const testTitle = testOffre?.titre || `Évaluation Technique - ${app.offreTitre}`;
-                              const qCount = testOffre?.questions?.length || 5;
-                              const duree = testOffre?.dureeMinutes || 20;
-                              const scoreMin = testOffre?.scoreMinimum || 60;
+                          {eligibleApps.length === 0 ? (
+                            <div style={{ padding: '24px', background: '#f8fafc', borderRadius: '12px', textAlign: 'center', border: '1px dashed #cbd5e1' }}>
+                              <p style={{ margin: 0, color: '#64748b', fontSize: '14px' }}>
+                                Aucun test technique actif à passer pour le moment. Les tests apparaissent ici dès qu’une entreprise publie un QCM sur une offre à laquelle vous avez postulé.
+                              </p>
+                            </div>
+                          ) : (
+                            <div className="table-outer">
+                              <table className="default-table manage-job-table">
+                                <thead>
+                                  <tr>
+                                    <th>Test Technique</th>
+                                    <th>Poste & Entreprise</th>
+                                    <th>Durée & Seuil</th>
+                                    <th>Statut</th>
+                                    <th style={{ textAlign: 'right' }}>Action</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {eligibleApps.map((app) => {
+                                    const passage = Array.isArray(passagesTests) ? passagesTests.find((p) => p.candidatureId === app.id) : null;
+                                    const testOffre = availableTests[app.id];
 
-                              return (
-                                <tr key={app.id}>
-                                  <td>
-                                    <h6 style={{ fontWeight: 700, margin: 0 }}>{testTitle}</h6>
-                                    <span className="info" style={{ color: '#4f46e5', fontWeight: 600 }}>
-                                      {qCount} questions QCM · {testOffre?.publie ? '✨ Test officiel publié par l’entreprise' : 'Auto-adaptatif'}
-                                    </span>
-                                  </td>
-                                  <td>
-                                    <div style={{ fontWeight: 600, color: '#1e293b' }}>{app.offreTitre}</div>
-                                    <span className="info" style={{ color: '#64748b' }}>{app.nomEntreprise}</span>
-                                  </td>
-                                  <td>
-                                    <div style={{ fontSize: '13px', color: '#475569' }}>
-                                      ⏱️ {duree} min · Seuil : <strong>{scoreMin}%</strong>
-                                    </div>
-                                  </td>
-                                  <td>
-                                    {passage ? (
-                                      <span
-                                        style={{
-                                          padding: '4px 10px',
-                                          borderRadius: '12px',
-                                          fontSize: '11px',
-                                          fontWeight: 700,
-                                          background: passage.reussi ? '#dcfce7' : '#fee2e2',
-                                          color: passage.reussi ? '#15803d' : '#b91c1c',
-                                        }}
-                                      >
-                                        {passage.reussi ? '✓ Validé' : '✗ Non validé'} ({passage.score}%)
-                                      </span>
-                                    ) : (
-                                      <span
-                                        style={{
-                                          padding: '4px 10px',
-                                          borderRadius: '12px',
-                                          fontSize: '11px',
-                                          fontWeight: 700,
-                                          background: '#fef3c7',
-                                          color: '#b45309',
-                                        }}
-                                      >
-                                        🟡 À passer
-                                      </span>
-                                    )}
-                                  </td>
-                                  <td style={{ textAlign: 'right' }}>
-                                    {passage ? (
-                                      <button
-                                        type="button"
-                                        onClick={() => handleStartTest(app)}
-                                        className="theme-btn btn-style-three"
-                                        style={{ padding: '6px 14px', fontSize: '12px' }}
-                                      >
-                                        👁️ Revoir le QCM
-                                      </button>
-                                    ) : (
-                                      <button
-                                        type="button"
-                                        disabled={loadingTest === app.id}
-                                        onClick={() => handleStartTest(app)}
-                                        style={{
-                                          padding: '7px 16px',
-                                          borderRadius: '8px',
-                                          border: 'none',
-                                          background: 'linear-gradient(135deg, #4f46e5, #6366f1)',
-                                          color: '#fff',
-                                          fontWeight: 700,
-                                          fontSize: '12px',
-                                          cursor: loadingTest === app.id ? 'not-allowed' : 'pointer',
-                                          display: 'inline-flex',
-                                          alignItems: 'center',
-                                          gap: '6px',
-                                          boxShadow: '0 2px 8px rgba(99, 102, 241, 0.3)',
-                                        }}
-                                      >
-                                        <i className="la la-laptop-code" style={{ fontSize: '14px' }}></i>
-                                        {loadingTest === app.id ? 'Chargement...' : '🚀 Passer le Test QCM'}
-                                      </button>
-                                    )}
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
+                                    return (
+                                      <tr key={app.id}>
+                                        <td>
+                                          <h6 style={{ fontWeight: 700, margin: 0 }}>{testOffre.titre}</h6>
+                                          <span className="info" style={{ color: '#4f46e5', fontWeight: 600 }}>
+                                            {testOffre.questions?.length || 0} questions QCM · Publié par l’entreprise
+                                          </span>
+                                        </td>
+                                        <td>
+                                          <div style={{ fontWeight: 600, color: '#1e293b' }}>{app.offreTitre}</div>
+                                          <span className="info" style={{ color: '#64748b' }}>{app.nomEntreprise}</span>
+                                        </td>
+                                        <td>
+                                          <div style={{ fontSize: '13px', color: '#475569' }}>
+                                            ⏱️ {testOffre.dureeMinutes} min · Seuil : <strong>{testOffre.scoreMinimum}%</strong>
+                                          </div>
+                                        </td>
+                                        <td>
+                                          {passage ? (
+                                            <span
+                                              style={{
+                                                padding: '4px 10px',
+                                                borderRadius: '12px',
+                                                fontSize: '11px',
+                                                fontWeight: 700,
+                                                background: passage.reussi ? '#dcfce7' : '#fee2e2',
+                                                color: passage.reussi ? '#15803d' : '#b91c1c',
+                                              }}
+                                            >
+                                              {passage.reussi ? '✓ Validé' : '✗ Non validé'} ({passage.score}%)
+                                            </span>
+                                          ) : (
+                                            <span
+                                              style={{
+                                                padding: '4px 10px',
+                                                borderRadius: '12px',
+                                                fontSize: '11px',
+                                                fontWeight: 700,
+                                                background: '#fef3c7',
+                                                color: '#b45309',
+                                              }}
+                                            >
+                                              🟡 À passer
+                                            </span>
+                                          )}
+                                        </td>
+                                        <td style={{ textAlign: 'right' }}>
+                                          {passage ? (
+                                            <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>
+                                              Terminé ({passage.bonnesReponses}/{passage.totalQuestions})
+                                            </span>
+                                          ) : (
+                                            <button
+                                              type="button"
+                                              disabled={loadingTest === app.id}
+                                              onClick={() => handleStartTest(app)}
+                                              style={{
+                                                padding: '7px 16px',
+                                                borderRadius: '8px',
+                                                border: 'none',
+                                                background: 'linear-gradient(135deg, #4f46e5, #6366f1)',
+                                                color: '#fff',
+                                                fontWeight: 700,
+                                                fontSize: '12px',
+                                                cursor: loadingTest === app.id ? 'not-allowed' : 'pointer',
+                                                display: 'inline-flex',
+                                                alignItems: 'center',
+                                                gap: '6px',
+                                                boxShadow: '0 2px 8px rgba(99, 102, 241, 0.3)',
+                                              }}
+                                            >
+                                              <i className="la la-laptop-code" style={{ fontSize: '14px' }}></i>
+                                              {loadingTest === app.id ? 'Chargement...' : '🚀 Passer le Test QCM'}
+                                            </button>
+                                          )}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
                   </div>
 
                   {passagesTests.length === 0 ? (
@@ -1523,12 +1375,12 @@ export const CandidateDashboard: React.FC = () => {
                       <>
                         Fichier PDF actif :{' '}
                         <a
-                          href={candidat.cvUrl}
+                          href={resolveFileUrl(candidat.cvUrl)}
                           target="_blank"
                           rel="noreferrer"
                           style={{ color: '#4f46e5', fontWeight: 700, textDecoration: 'underline' }}
                         >
-                          {candidat.cvUrl}
+                          Ouvrir mon CV PDF
                         </a>
                       </>
                     ) : (
@@ -1557,7 +1409,7 @@ export const CandidateDashboard: React.FC = () => {
                       {showInlinePdfPreview ? 'Masquer l’aperçu PDF' : 'Aperçu PDF direct'}
                     </button>
                     <a
-                      href={candidat?.cvUrl || '#'}
+                      href={resolveFileUrl(candidat.cvUrl)}
                       target="_blank"
                       rel="noreferrer"
                       className="theme-btn btn-style-one"
@@ -1592,28 +1444,21 @@ export const CandidateDashboard: React.FC = () => {
                       alignItems: 'center',
                     }}
                   >
-                    <span>Aperçu en direct du CV PDF officiel ({candidat?.cvUrl})</span>
+                    <span>Aperçu en direct du CV PDF</span>
                     <a
-                      href={candidat?.cvUrl || '#'}
-                      download
+                      href={resolveFileUrl(candidat.cvUrl)}
+                      target="_blank"
+                      rel="noreferrer"
                       style={{ color: '#93c5fd', textDecoration: 'underline' }}
                     >
-                      ⬇ Télécharger le PDF
+                      ⬇ Ouvrir / Télécharger le PDF
                     </a>
                   </div>
-                  {candidat?.cvUrl && candidat.cvUrl !== '#' && candidat.cvUrl.includes('pdf') ? (
-                    <iframe
-                      src={candidat.cvUrl}
-                      title="Aperçu CV PDF Candidat"
-                      style={{ width: '100%', height: '440px', border: 'none', background: '#fff' }}
-                    />
-                  ) : (
-                    <div style={{ padding: '30px', textAlign: 'center', background: '#ffffff', color: '#64748b' }}>
-                      <p style={{ margin: 0, fontSize: '14px' }}>
-                        📄 Aucun fichier PDF attaché pour le moment. Cliquez sur <strong>⚡ Générer mon CV PDF officiel</strong> ou téléversez votre CV.
-                      </p>
-                    </div>
-                  )}
+                  <iframe
+                    src={resolveFileUrl(candidat.cvUrl)}
+                    title="Aperçu CV PDF Candidat"
+                    style={{ width: '100%', height: '440px', border: 'none', background: '#fff' }}
+                  />
                 </div>
               )}
             </div>

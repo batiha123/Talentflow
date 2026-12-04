@@ -77,7 +77,9 @@ public class TestEtEvaluationService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le score minimum doit être compris entre 0 et 100%.");
         }
 
-        List<QuestionDTO> questions = req.questionsCustom();
+        List<QuestionDTO> questions = (req.questionsCustom() != null && !req.questionsCustom().isEmpty())
+            ? req.questionsCustom()
+            : req.questions();
         if (questions == null || questions.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Un test technique doit contenir au moins une question.");
         }
@@ -110,11 +112,21 @@ public class TestEtEvaluationService {
         boolean includeAnswers = (u.getRole() == RoleUtilisateur.ENTREPRISE || u.getRole() == RoleUtilisateur.ADMIN);
         boolean isCandidat = (u.getRole() == RoleUtilisateur.CANDIDAT);
 
+        if (isCandidat) {
+            Candidat cand = candidatRepository.findByUtilisateurId(u.getId()).orElse(null);
+            if (cand == null) return Collections.emptyList();
+            Optional<Candidature> appOpt = candidatureRepository.findByCandidatIdAndOffreId(cand.getId(), offreId);
+            if (appOpt.isEmpty()) return Collections.emptyList();
+            StatutCandidature st = appOpt.get().getStatut();
+            if (st == StatutCandidature.RETIREE || st == StatutCandidature.REFUSEE || st == StatutCandidature.ACCEPTEE) {
+                return Collections.emptyList();
+            }
+        }
+
         List<TestTechnique> tests = isCandidat
             ? testRepository.findByOffreIdAndPublieTrueOrderByDateCreationDesc(offreId)
             : testRepository.findByOffreIdOrderByDateCreationDesc(offreId);
 
-        // No fake auto-generated test: return only real tests persisted in MySQL
         return tests.stream()
             .map(t -> toDTO(t, includeAnswers))
             .toList();
@@ -139,8 +151,20 @@ public class TestEtEvaluationService {
         boolean includeAnswers = (u.getRole() == RoleUtilisateur.ENTREPRISE || u.getRole() == RoleUtilisateur.ADMIN);
         TestTechnique t = testRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable."));
-        if (u.getRole() == RoleUtilisateur.CANDIDAT && !t.isPublie()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "Ce test n'est pas encore publié.");
+        if (u.getRole() == RoleUtilisateur.CANDIDAT) {
+            if (!t.isPublie()) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Ce test n'est pas encore publié.");
+            }
+            Candidat cand = candidatRepository.findByUtilisateurId(u.getId())
+                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Profil candidat introuvable."));
+            Candidature app = candidatureRepository.findByCandidatIdAndOffreId(cand.getId(), t.getOffre().getId())
+                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Vous devez avoir postulé à cette offre pour accéder au test."));
+            boolean alreadyPassed = passageRepository.existsByTestIdAndCandidatureId(t.getId(), app.getId());
+            if (!alreadyPassed && (app.getStatut() == StatutCandidature.RETIREE ||
+                app.getStatut() == StatutCandidature.REFUSEE ||
+                app.getStatut() == StatutCandidature.ACCEPTEE)) {
+                throw new ApiException(HttpStatus.FORBIDDEN, "Ce test n'est plus accessible car votre candidature est clôturée.");
+            }
         }
         return toDTO(t, includeAnswers);
     }
@@ -221,6 +245,20 @@ public class TestEtEvaluationService {
         t.setStatut("PUBLIE");
         t = testRepository.save(t);
         return toDTO(t, true);
+    }
+
+    @Transactional
+    public void supprimerTest(Long id) {
+        TestTechnique t = testRepository.findById(id)
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Test introuvable."));
+        verifierProprietaireOffre(t.getOffre());
+        if (passageRepository.countByTestId(t.getId()) > 0) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Impossible de supprimer ce test car des candidats l'ont déjà passé."
+            );
+        }
+        testRepository.delete(t);
     }
 
     @Transactional(readOnly = true)

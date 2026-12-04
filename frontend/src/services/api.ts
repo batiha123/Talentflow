@@ -36,8 +36,23 @@ const getDefaultBaseUrl = (): string => {
   return envUrl ? envUrl.replace(/\/+$/, '') : 'https://talentflow-backend-5q32.onrender.com';
 };
 
+export const API_BASE_URL = getDefaultBaseUrl();
+
+export const resolveFileUrl = (url?: string | null): string => {
+  if (!url) return '';
+  const trimmed = url.trim();
+  if (!trimmed || trimmed === '#') return '';
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('blob:') || trimmed.startsWith('data:')) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/api/')) {
+    return `${API_BASE_URL}${trimmed}`;
+  }
+  return trimmed;
+};
+
 export const api = axios.create({
-  baseURL: getDefaultBaseUrl(),
+  baseURL: API_BASE_URL,
   headers: {
     'Content-Type': 'application/json',
     'Bypass-Tunnel-Reminder': 'true',

@@ -5,6 +5,7 @@ import com.team.backend.dto.OffreDTO;
 import com.team.backend.entity.Entreprise;
 import com.team.backend.entity.Offre;
 import com.team.backend.entity.RoleUtilisateur;
+import com.team.backend.entity.StatutCandidature;
 import com.team.backend.entity.StatutOffre;
 import com.team.backend.entity.Utilisateur;
 import com.team.backend.exception.ApiException;
@@ -78,7 +79,7 @@ public class OffreController {
         Pageable pageable = PageRequest.of(safePage, safeSize, sort);
 
         return offreRepository.searchOffres(statut, keyword, localisation, typeContrat, categorie, salaireMin, pageable)
-            .map(o -> mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId())));
+            .map(o -> mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE)));
     }
 
     @GetMapping("/{id}")
@@ -86,7 +87,7 @@ public class OffreController {
     public OffreDTO getOffreById(@PathVariable Long id) {
         Offre o = offreRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre d'emploi introuvable."));
-        return mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId()));
+        return mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE));
     }
 
     @GetMapping("/me")
@@ -96,7 +97,7 @@ public class OffreController {
         Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId())
             .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Accès réservé aux entreprises."));
         return offreRepository.findByEntrepriseIdOrderByDatePublicationDesc(e.getId()).stream()
-            .map(o -> mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId())))
+            .map(o -> mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE)))
             .toList();
     }
 
@@ -137,7 +138,7 @@ public class OffreController {
 
         applyRequestToEntity(req, o);
         o = offreRepository.save(o);
-        return mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId()));
+        return mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE));
     }
 
     @PatchMapping("/{id}/statut")
@@ -173,7 +174,7 @@ public class OffreController {
 
         o.setStatut(newStatut);
         o = offreRepository.save(o);
-        return mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId()));
+        return mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE));
     }
 
     @DeleteMapping("/{id}")

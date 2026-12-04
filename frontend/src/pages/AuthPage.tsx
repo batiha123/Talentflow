@@ -7,7 +7,7 @@ import {
 } from '../services/alertService';
 import { useAuth } from '../contexts/AuthContext';
 import { RoleUtilisateur } from '../types';
-import api from '../services/api';
+import api, { resolveFileUrl } from '../services/api';
 
 const CANDIDATE_PHOTO_PRESETS = [
   '/images/resource/candidate-1.png',
@@ -453,7 +453,7 @@ export const AuthPage: React.FC = () => {
                             <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginBottom: '12px' }}>
                               <div style={{ width: '64px', height: '64px', borderRadius: '10px', border: '2px dashed #cbd5e1', background: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
                                 {logoUrl ? (
-                                  <img src={logoUrl} alt="Logo Entreprise" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                                  <img src={resolveFileUrl(logoUrl)} alt="Logo Entreprise" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
                                 ) : (
                                   <span style={{ fontSize: '24px' }}>🏢</span>
                                 )}
@@ -525,7 +525,7 @@ export const AuthPage: React.FC = () => {
                             <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginBottom: '12px' }}>
                               <div style={{ width: '64px', height: '64px', borderRadius: '50%', border: '2px dashed #cbd5e1', background: '#ffffff', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
                                 {photoUrl ? (
-                                  <img src={photoUrl} alt="Photo Candidat" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                  <img src={resolveFileUrl(photoUrl)} alt="Photo Candidat" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                 ) : (
                                   <span style={{ fontSize: '24px' }}>👤</span>
                                 )}

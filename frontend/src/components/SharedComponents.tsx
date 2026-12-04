@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { Offre, StatutCandidature, StatutEntretien, StatutOffre } from '../types';
+import { resolveFileUrl } from '../services/api';
 import { Tilt3DCard } from './ThreeScene';
 
 export const StatusBadge: React.FC<{
@@ -60,7 +61,7 @@ const COMPANY_LOGOS = [
 ];
 
 export const getCompanyLogo = (offre: Offre): string => {
-  if (offre.logoEntreprise) return offre.logoEntreprise;
+  if (offre.logoEntreprise) return resolveFileUrl(offre.logoEntreprise);
   const idx = (offre.entrepriseId || offre.id || 0) % COMPANY_LOGOS.length;
   return COMPANY_LOGOS[idx];
 };

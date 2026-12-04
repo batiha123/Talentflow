@@ -7,6 +7,7 @@ import com.team.backend.exception.ApiException;
 import com.team.backend.repository.CandidatRepository;
 import com.team.backend.repository.CandidatureRepository;
 import com.team.backend.repository.EntrepriseRepository;
+import com.team.backend.repository.EntretienRepository;
 import com.team.backend.repository.OffreRepository;
 import com.team.backend.security.SecurityUtils;
 import jakarta.validation.Valid;
@@ -28,6 +29,7 @@ public class CandidatureController {
     private final CandidatureRepository candidatureRepository;
     private final CandidatRepository candidatRepository;
     private final EntrepriseRepository entrepriseRepository;
+    private final EntretienRepository entretienRepository;
     private final OffreRepository offreRepository;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
@@ -36,6 +38,7 @@ public class CandidatureController {
         CandidatureRepository candidatureRepository,
         CandidatRepository candidatRepository,
         EntrepriseRepository entrepriseRepository,
+        EntretienRepository entretienRepository,
         OffreRepository offreRepository,
         SecurityUtils securityUtils,
         DtoMapper mapper
@@ -43,6 +46,7 @@ public class CandidatureController {
         this.candidatureRepository = candidatureRepository;
         this.candidatRepository = candidatRepository;
         this.entrepriseRepository = entrepriseRepository;
+        this.entretienRepository = entretienRepository;
         this.offreRepository = offreRepository;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
@@ -204,6 +208,18 @@ public class CandidatureController {
             c.setNoteRecruteur(req.noteRecruteur().trim());
         }
         c = candidatureRepository.save(c);
+
+        // If withdrawn or refused, automatically cancel any pending scheduled interviews
+        if (req.statut() == StatutCandidature.RETIREE || req.statut() == StatutCandidature.REFUSEE) {
+            List<Entretien> planned = entretienRepository.findByCandidatureIdOrderByDateEntretienAsc(c.getId());
+            for (Entretien ent : planned) {
+                if (ent.getStatut() == StatutEntretien.PLANIFIE) {
+                    ent.setStatut(StatutEntretien.ANNULE);
+                    entretienRepository.save(ent);
+                }
+            }
+        }
+
         return mapper.toCandidatureDTO(c);
     }
 

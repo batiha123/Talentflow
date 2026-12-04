@@ -98,7 +98,7 @@ public class StatsController {
         Map<String, Object> stats = new HashMap<>();
         long totalOffres = offreRepository.countByEntrepriseId(e.getId());
         long offresActives = offreRepository.countByEntrepriseIdAndStatut(e.getId(), StatutOffre.ACTIVE);
-        long totalApps = candidatureRepository.countByOffreEntrepriseId(e.getId());
+        long totalApps = candidatureRepository.countByOffreEntrepriseIdAndStatutNot(e.getId(), StatutCandidature.RETIREE);
         long enAttente = candidatureRepository.countByOffreEntrepriseIdAndStatut(e.getId(), StatutCandidature.EN_ATTENTE);
         long enExamen = candidatureRepository.countByOffreEntrepriseIdAndStatut(e.getId(), StatutCandidature.EN_COURS_EXAMEN);
         long acceptees = candidatureRepository.countByOffreEntrepriseIdAndStatut(e.getId(), StatutCandidature.ACCEPTEE);
@@ -119,7 +119,7 @@ public class StatsController {
             .map(o -> {
                 Map<String, Object> m = new HashMap<>();
                 m.put("name", o.getTitre().length() > 22 ? o.getTitre().substring(0, 22) + "…" : o.getTitre());
-                m.put("candidatures", candidatureRepository.countByOffreId(o.getId()));
+                m.put("candidatures", candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE));
                 m.put("statut", o.getStatut().name());
                 return m;
             })

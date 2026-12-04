@@ -2,12 +2,15 @@ package com.team.backend.controller;
 
 import com.team.backend.entity.Candidat;
 import com.team.backend.entity.Entreprise;
+import com.team.backend.entity.UploadedFile;
 import com.team.backend.entity.Utilisateur;
 import com.team.backend.exception.ApiException;
 import com.team.backend.repository.CandidatRepository;
 import com.team.backend.repository.EntrepriseRepository;
+import com.team.backend.repository.UploadedFileRepository;
 import com.team.backend.security.SecurityUtils;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpHeaders;
@@ -22,8 +25,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -31,9 +34,7 @@ import java.util.UUID;
 @RequestMapping("/api/files")
 public class FileStorageController {
 
-    private static final Set<String> ALLOWED_CV_TYPES = Set.of(
-        "application/pdf"
-    );
+    private static final Set<String> ALLOWED_CV_TYPES = Set.of("application/pdf");
     private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of(
         "image/png", "image/jpeg", "image/webp", "image/svg+xml"
     );
@@ -43,12 +44,14 @@ public class FileStorageController {
     private final Path uploadRoot;
     private final CandidatRepository candidatRepository;
     private final EntrepriseRepository entrepriseRepository;
+    private final UploadedFileRepository uploadedFileRepository;
     private final SecurityUtils securityUtils;
 
     public FileStorageController(
         @Value("${talentflow.storage.upload-dir:uploads}") String uploadDir,
         CandidatRepository candidatRepository,
         EntrepriseRepository entrepriseRepository,
+        UploadedFileRepository uploadedFileRepository,
         SecurityUtils securityUtils
     ) throws IOException {
         this.uploadRoot = Paths.get(uploadDir).toAbsolutePath().normalize();
@@ -57,6 +60,7 @@ public class FileStorageController {
         Files.createDirectories(this.uploadRoot.resolve("photos"));
         this.candidatRepository = candidatRepository;
         this.entrepriseRepository = entrepriseRepository;
+        this.uploadedFileRepository = uploadedFileRepository;
         this.securityUtils = securityUtils;
     }
 
@@ -85,6 +89,7 @@ public class FileStorageController {
             if (!ALLOWED_CV_TYPES.contains(contentType) && !originalFilename.toLowerCase().endsWith(".pdf")) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Seuls les fichiers PDF sont acceptés pour les CV.");
             }
+            contentType = "application/pdf";
         } else {
             if (!ALLOWED_IMAGE_TYPES.contains(contentType)) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'image non supporté (PNG, JPG, WEBP ou SVG uniquement).");
@@ -96,8 +101,14 @@ public class FileStorageController {
             : (folder.equals("cv") ? ".pdf" : ".png");
         String safeFileName = UUID.randomUUID() + ext;
 
-        Path targetPath = this.uploadRoot.resolve(folder).resolve(safeFileName).normalize();
-        Files.copy(file.getInputStream(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+        // Persist bytes directly in database so files survive Render restarts/redeploys
+        uploadedFileRepository.save(new UploadedFile(
+            folder,
+            safeFileName,
+            originalFilename,
+            contentType,
+            file.getBytes()
+        ));
 
         String fileUrl = "/api/files/" + folder + "/" + safeFileName;
 
@@ -129,6 +140,7 @@ public class FileStorageController {
     }
 
     @PostMapping("/upload-public")
+    @Transactional
     public Map<String, String> uploadPublicFile(
         @RequestParam("file") MultipartFile file,
         @RequestParam(value = "type", defaultValue = "logo") String type
@@ -144,8 +156,6 @@ public class FileStorageController {
         String originalFilename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "image";
         String folder = (type.equalsIgnoreCase("photo") || type.equalsIgnoreCase("avatar")) ? "photos" : "logos";
 
-        Files.createDirectories(this.uploadRoot.resolve(folder));
-
         if (!ALLOWED_IMAGE_TYPES.contains(contentType)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'image non supporté (PNG, JPG, WEBP ou SVG uniquement).");
         }
@@ -155,8 +165,13 @@ public class FileStorageController {
             : ".png";
         String safeFileName = UUID.randomUUID() + ext;
 
-        Path targetPath = this.uploadRoot.resolve(folder).resolve(safeFileName).normalize();
-        Files.copy(file.getInputStream(), targetPath, StandardCopyOption.REPLACE_EXISTING);
+        uploadedFileRepository.save(new UploadedFile(
+            folder,
+            safeFileName,
+            originalFilename,
+            contentType,
+            file.getBytes()
+        ));
 
         String fileUrl = "/api/files/" + folder + "/" + safeFileName;
 
@@ -168,6 +183,7 @@ public class FileStorageController {
     }
 
     @GetMapping("/{folder}/{filename:.+}")
+    @Transactional(readOnly = true)
     public ResponseEntity<Resource> serveFile(
         @PathVariable String folder,
         @PathVariable String filename
@@ -175,9 +191,24 @@ public class FileStorageController {
         if (!ALLOWED_FOLDERS.contains(folder)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Dossier invalide.");
         }
+
+        // 1. Primary: serve persisted file from MySQL
+        Optional<UploadedFile> stored = uploadedFileRepository.findByFolderAndFileName(folder, filename);
+        if (stored.isPresent()) {
+            UploadedFile f = stored.get();
+            String safeDisplayName = (f.getOriginalName() != null && !f.getOriginalName().isBlank())
+                ? f.getOriginalName().replaceAll("[^a-zA-Z0-9._-]", "_")
+                : f.getFileName();
+            return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(f.getContentType()))
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + safeDisplayName + "\"")
+                .header("Cache-Control", "public, max-age=3600")
+                .body(new ByteArrayResource(f.getData()));
+        }
+
+        // 2. Fallback: local disk if present (e.g., local dev)
         Path folderPath = this.uploadRoot.resolve(folder).normalize();
         Path filePath = folderPath.resolve(filename).normalize();
-        // Prevent path traversal
         if (!filePath.startsWith(folderPath)) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Chemin de fichier invalide.");
         }
@@ -195,17 +226,9 @@ public class FileStorageController {
             .body(resource);
     }
 
-    // Minimal valid PDF builder kept solely for H2 dev test fixtures if invoked by DataSeeder
     public static byte[] buildProfessionalCvPdf(
-        String nom,
-        String titre,
-        String email,
-        String tel,
-        String adresse,
-        String bio,
-        String competences,
-        String experience,
-        String formation
+        String nom, String titre, String email, String tel, String adresse,
+        String bio, String competences, String experience, String formation
     ) {
         return "%PDF-1.4\n%%EOF\n".getBytes();
     }

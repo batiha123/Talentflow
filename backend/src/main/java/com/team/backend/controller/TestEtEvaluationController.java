@@ -43,6 +43,12 @@ public class TestEtEvaluationController {
         return service.publierTest(id);
     }
 
+    @DeleteMapping("/tests/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void supprimerTest(@PathVariable Long id) {
+        service.supprimerTest(id);
+    }
+
     @GetMapping("/tests/offre/{offreId}")
     public List<TestTechniqueDTO> getTestsPourOffre(@PathVariable Long offreId) {
         return service.getTestsPourOffre(offreId);

@@ -14,9 +14,12 @@ public interface CandidatureRepository extends JpaRepository<Candidature, Long> 
     List<Candidature> findByOffreIdOrderByDateCandidatureDesc(Long offreId);
     List<Candidature> findByOffreEntrepriseIdOrderByDateCandidatureDesc(Long entrepriseId);
     long countByOffreId(Long offreId);
+    long countByOffreIdAndStatutNot(Long offreId, StatutCandidature statut);
     long countByCandidatId(Long candidatId);
     long countByCandidatIdAndStatut(Long candidatId, StatutCandidature statut);
     long countByOffreEntrepriseId(Long entrepriseId);
+    long countByOffreEntrepriseIdAndStatutNot(Long entrepriseId, StatutCandidature statut);
     long countByOffreEntrepriseIdAndStatut(Long entrepriseId, StatutCandidature statut);
     long countByStatut(StatutCandidature statut);
+    long countByStatutNot(StatutCandidature statut);
 }

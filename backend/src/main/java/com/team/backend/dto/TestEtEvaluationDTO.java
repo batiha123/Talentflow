@@ -38,6 +38,7 @@ public class TestEtEvaluationDTO {
         Integer scoreMinimum,
         String competencesCibles,
         List<QuestionDTO> questionsCustom,
+        List<QuestionDTO> questions,
         Boolean publie,
         String statut
     ) {}

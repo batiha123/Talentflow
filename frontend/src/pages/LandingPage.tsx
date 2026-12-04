@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { professionalToast as toast } from '../services/alertService';
-import api from '../services/api';
+import api, { resolveFileUrl } from '../services/api';
 import { Entreprise, Favori, Offre } from '../types';
 import { JobOfferCard } from '../components/SharedComponents';
 import { Hero3DCanvas, Tilt3DCard } from '../components/ThreeScene';
@@ -589,7 +589,7 @@ export const LandingPage: React.FC = () => {
                   >
                     <figure className="image" style={{ marginBottom: '15px' }}>
                       <img
-                        src={ent.logoUrl || companyLogos[idx % companyLogos.length]}
+                        src={resolveFileUrl(ent.logoUrl) || companyLogos[idx % companyLogos.length]}
                         alt={ent.nomEntreprise}
                         onError={(e) => {
                           e.currentTarget.onerror = null;

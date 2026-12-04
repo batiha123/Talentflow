@@ -19,7 +19,7 @@ import {
   showProfessionalSuccessModal,
 } from '../services/alertService';
 import { useAuth } from '../contexts/AuthContext';
-import api from '../services/api';
+import api, { resolveFileUrl } from '../services/api';
 import { Offre, Utilisateur, Candidature } from '../types';
 import { DashboardLayout } from '../layouts/MainLayouts';
 import { KpiCard, StatusBadge } from '../components/SharedComponents';
@@ -1250,7 +1250,7 @@ export const AdminDashboard: React.FC = () => {
                         <StatusBadge status={app.statut} />
                         {(app.cvUrlSpecifique || app.candidatCvUrl) && (
                           <a
-                            href={app.cvUrlSpecifique || app.candidatCvUrl}
+                            href={resolveFileUrl(app.cvUrlSpecifique || app.candidatCvUrl)}
                             target="_blank"
                             rel="noopener noreferrer"
                             style={{

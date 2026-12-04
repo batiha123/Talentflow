@@ -5,7 +5,7 @@ import {
   showProfessionalErrorModal,
   showProfessionalSuccessModal,
 } from '../services/alertService';
-import api from '../services/api';
+import api, { resolveFileUrl } from '../services/api';
 import { Entreprise, Favori, Offre } from '../types';
 import {
   JobOfferCard,
@@ -708,17 +708,6 @@ export const JobDetailPage: React.FC = () => {
                   <li className="time">{offre.typeContrat}</li>
                   {offre.modeTravail && <li className="privacy">{offre.modeTravail}</li>}
                   <li className="required">{offre.statut}</li>
-                  {matchPercentage !== null && (
-                    <li
-                      style={{
-                        background: 'rgba(52, 168, 83, 0.15)',
-                        color: '#34a853',
-                        fontWeight: 600,
-                      }}
-                    >
-                      Compatibilité avec votre profil : {matchPercentage}%
-                    </li>
-                  )}
                 </ul>
               </div>
 
@@ -1102,7 +1091,7 @@ export const CompaniesDirectoryPage: React.FC = () => {
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: '20px', marginBottom: '15px' }}>
                       <img
-                        src={ent.logoUrl || logos[idx % logos.length]}
+                        src={resolveFileUrl(ent.logoUrl) || logos[idx % logos.length]}
                         alt={ent.nomEntreprise}
                         onError={(e) => {
                           e.currentTarget.onerror = null;

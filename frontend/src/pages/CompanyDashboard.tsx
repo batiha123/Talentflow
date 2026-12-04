@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import Swal from 'sweetalert2';
 import {
@@ -16,8 +16,8 @@ import {
   showProfessionalSuccessModal,
 } from '../services/alertService';
 import { useAuth } from '../contexts/AuthContext';
-import api from '../services/api';
-import { Candidature, Entretien, Offre, StatutCandidature, EvaluationIA, TestTechnique, PassageTest, QuestionDTO, PassageDetailDTO, AgentChatResponse } from '../types';
+import api, { resolveFileUrl } from '../services/api';
+import { Candidature, Entretien, Offre, StatutCandidature, TestTechnique, PassageTest, QuestionDTO, PassageDetailDTO } from '../types';
 import { DashboardLayout } from '../layouts/MainLayouts';
 import { KpiCard, StatusBadge, formatSalaryRange } from '../components/SharedComponents';
 import { uploadDocumentOrLogo } from '../services/storageService';
@@ -53,7 +53,6 @@ export const CompanyDashboard: React.FC = () => {
   const [offres, setOffres] = useState<Offre[]>([]);
   const [candidatures, setCandidatures] = useState<Candidature[]>([]);
   const [entretiens, setEntretiens] = useState<Entretien[]>([]);
-  const [evaluationsIA, setEvaluationsIA] = useState<Record<number, EvaluationIA>>({});
   const [testsTechniques, setTestsTechniques] = useState<TestTechnique[]>([]);
   const [passagesTests, setPassagesTests] = useState<PassageTest[]>([]);
   const [stats, setStats] = useState<any>({});
@@ -61,26 +60,9 @@ export const CompanyDashboard: React.FC = () => {
   const [filterOfferId, setFilterOfferId] = useState<string>('ALL');
   const [filterAppStatus, setFilterAppStatus] = useState<string>('EN_ATTENTE');
 
-  // Modal Évaluation IA
-  const [selectedEvaluation, setSelectedEvaluation] = useState<EvaluationIA | null>(null);
-  const [loadingEvaluation, setLoadingEvaluation] = useState<number | null>(null);
-  const [decisionComment, setDecisionComment] = useState('');
-  const [validatingDecision, setValidatingDecision] = useState(false);
-
-  // Modal Création Test IA & Studio Agent IA
-  const [showCreateTestModal, setShowCreateTestModal] = useState(false);
-  const [targetOfferForTest, setTargetOfferForTest] = useState<Offre | null>(null);
-  const [testForm, setTestForm] = useState({
-    titre: '',
-    description: '',
-    dureeMinutes: 20,
-    scoreMinimum: 60,
-    competencesCibles: '',
-  });
-  const [creatingTest, setCreatingTest] = useState(false);
   const [activeVisioEntretien, setActiveVisioEntretien] = useState<Entretien | null>(null);
 
-  // --- STUDIO AGENT IA & VÉRIFICATEUR DE TEST (QCM INTERACTIF) ---
+  // --- ÉDITEUR MANUEL DE TEST TECHNIQUE (QCM) ---
   const [studioOpen, setStudioOpen] = useState(false);
   const [editingTestId, setEditingTestId] = useState<number | null>(null);
   const [studioOffre, setStudioOffre] = useState<Offre | null>(null);
@@ -89,13 +71,7 @@ export const CompanyDashboard: React.FC = () => {
   const [studioDuree, setStudioDuree] = useState(20);
   const [studioScoreMin, setStudioScoreMin] = useState(60);
   const [studioQuestions, setStudioQuestions] = useState<QuestionDTO[]>([]);
-  const [studioChatHistory, setStudioChatHistory] = useState<
-    { role: 'user' | 'agent'; text: string; time: string }[]
-  >([]);
-  const [chatInput, setChatInput] = useState('');
-  const [agentThinking, setAgentThinking] = useState(false);
   const [savingStudioTest, setSavingStudioTest] = useState(false);
-  const [studioView, setStudioView] = useState<'chat' | 'test' | 'split'>('split');
 
   // Modal Détail Réponses Candidat
   const [selectedPassageDetail, setSelectedPassageDetail] = useState<PassageDetailDTO | null>(null);
@@ -145,14 +121,13 @@ export const CompanyDashboard: React.FC = () => {
 
   const loadCompanyData = async () => {
     try {
-      const [offresRes, appsRes, intRes, statsRes, testsRes, passagesRes, evalsRes] = await Promise.all([
+      const [offresRes, appsRes, intRes, statsRes, testsRes, passagesRes] = await Promise.all([
         api.get('/api/offres/me'),
         api.get('/api/candidatures/entreprise'),
         api.get('/api/entretiens/me'),
         api.get('/api/stats/entreprise'),
         api.get('/api/evaluations-tests/tests/entreprise').catch(() => ({ data: [] })),
         api.get('/api/evaluations-tests/tests/passages-entreprise').catch(() => ({ data: [] })),
-        api.get('/api/evaluations-tests/entreprise').catch(() => ({ data: [] })),
       ]);
       const rawOffres = Array.isArray(offresRes.data)
         ? offresRes.data
@@ -175,77 +150,18 @@ export const CompanyDashboard: React.FC = () => {
       setStats(statsRes.data || {});
       setTestsTechniques(Array.isArray(testsRes.data) ? testsRes.data : []);
       setPassagesTests(Array.isArray(passagesRes.data) ? passagesRes.data : []);
-
-      const mapEvals: Record<number, EvaluationIA> = {};
-      (evalsRes.data || []).forEach((ev: EvaluationIA) => {
-        mapEvals[ev.candidatureId] = ev;
-      });
-      setEvaluationsIA(mapEvals);
     } catch {
       // handled gracefully
     }
   };
 
-  const handleOpenEvaluationModal = async (c: Candidature) => {
-    setLoadingEvaluation(c.id);
-    setDecisionComment(c.noteRecruteur || '');
-    try {
-      const res = await api.post(`/api/evaluations-tests/evaluer/${c.id}`);
-      setSelectedEvaluation(res.data);
-      setEvaluationsIA((prev) => ({ ...prev, [c.id]: res.data }));
-    } catch (err: any) {
-      toast.error(err, 'Analyse IA impossible');
-    } finally {
-      setLoadingEvaluation(null);
-    }
-  };
-
-  const handleValiderDecision = async (candidatureId: number, decision: 'ACCEPTEE' | 'ENTRETIEN' | 'REFUSEE') => {
-    setValidatingDecision(true);
-    try {
-      const res = await api.post(`/api/evaluations-tests/valider/${candidatureId}`, {
-        decision,
-        commentaire: decisionComment || `Candidature ${decision === 'ACCEPTEE' ? 'retenue' : decision === 'ENTRETIEN' ? 'sélectionnée pour entretien' : 'non retenue'} après évaluation IA.`,
-      });
-      setSelectedEvaluation(res.data);
-      setEvaluationsIA((prev) => ({ ...prev, [candidatureId]: res.data }));
-      await loadCompanyData();
-      await showProfessionalSuccessModal(
-        `Décision validée : ${decision}`,
-        `Le statut de la candidature a été mis à jour sur ${decision} et notifié au candidat.`
-      );
-    } catch (err: any) {
-      toast.error(err, 'Validation de la décision');
-    } finally {
-      setValidatingDecision(false);
-    }
-  };
-
-  const handleCreateTestIa = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!targetOfferForTest) return;
-    setCreatingTest(true);
-    try {
-      const res = await api.post('/api/evaluations-tests/tests', {
-        offreId: targetOfferForTest.id,
-        titre: testForm.titre || `Test Technique IA - ${targetOfferForTest.titre}`,
-        description: testForm.description || `Évaluation interactive des compétences requises pour le poste.`,
-        dureeMinutes: Number(testForm.dureeMinutes) || 20,
-        scoreMinimum: Number(testForm.scoreMinimum) || 60,
-        competencesCibles: testForm.competencesCibles || targetOfferForTest.competencesRequises,
-      });
-      setShowCreateTestModal(false);
-      await loadCompanyData();
-      await showProfessionalSuccessModal(
-        'Test Technique IA Créé !',
-        `Le QCM (${res.data.questions?.length || 5} questions) a été généré et attaché à l'offre « ${targetOfferForTest.titre} » avec succès.`
-      );
-    } catch (err: any) {
-      toast.error(err, 'Création du test technique');
-    } finally {
-      setCreatingTest(false);
-    }
-  };
+  const createEmptyQuestion = (): QuestionDTO => ({
+    id: Date.now() + Math.floor(Math.random() * 1000),
+    question: '',
+    options: ['', '', '', ''],
+    bonneReponse: 0,
+    explication: '',
+  });
 
   const openTestStudio = (test?: TestTechnique, offre?: Offre) => {
     const selectedOffre = offre || (test ? offres.find((o) => o.id === test.offreId) : null) || offres[0] || null;
@@ -257,84 +173,20 @@ export const CompanyDashboard: React.FC = () => {
       setStudioDescription(test.description || '');
       setStudioDuree(test.dureeMinutes || 20);
       setStudioScoreMin(test.scoreMinimum || 60);
-      setStudioQuestions(test.questions ? JSON.parse(JSON.stringify(test.questions)) : []);
-      setStudioChatHistory([
-        {
-          role: 'agent',
-          text: `Bonjour ! Je suis votre agent IA dédié aux évaluations techniques. Vous êtes en train de vérifier et modifier le test « ${test.titre} » (${test.questions?.length || 0} questions). Vous pouvez me demander d'ajouter de nouvelles questions, d'ajuster le niveau de difficulté ou de modifier les questions directement dans la boîte de test.`,
-          time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-        },
-      ]);
-      setStudioView('test');
+      setStudioQuestions(
+        test.questions && test.questions.length > 0
+          ? JSON.parse(JSON.stringify(test.questions))
+          : [createEmptyQuestion()]
+      );
     } else {
       setEditingTestId(null);
-      const defaultTitre = selectedOffre ? `Évaluation Technique - ${selectedOffre.titre}` : 'Nouveau Test Technique QCM';
-      setStudioTitre(defaultTitre);
-      setStudioDescription('Évaluation interactive des compétences requises pour le poste.');
+      setStudioTitre(selectedOffre ? `Test Technique - ${selectedOffre.titre}` : '');
+      setStudioDescription('');
       setStudioDuree(20);
       setStudioScoreMin(60);
-      setStudioQuestions([]);
-      setStudioChatHistory([
-        {
-          role: 'agent',
-          text: `Bonjour ! Je suis votre agent IA de recrutement. Pour l'offre « ${selectedOffre?.titre || 'Poste'} », dites-moi ce que vous souhaitez tester (ex: « Génère un test de 5 questions sur ${selectedOffre?.competencesRequises || 'Java, React et SQL'} niveau confirmé ») et je vais composer le QCM pour vous.`,
-          time: new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
-        },
-      ]);
-      setStudioView('chat');
+      setStudioQuestions([createEmptyQuestion()]);
     }
     setStudioOpen(true);
-  };
-
-  const handleSendAgentMessage = async (customMessage?: string) => {
-    const text = (customMessage || chatInput).trim();
-    if (!text || agentThinking) return;
-
-    const userMsgTime = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-    setStudioChatHistory((prev) => [...prev, { role: 'user', text, time: userMsgTime }]);
-    if (!customMessage) setChatInput('');
-    setAgentThinking(true);
-
-    try {
-      const res = await api.post<AgentChatResponse>('/api/evaluations-tests/agent-chat', {
-        offreId: studioOffre?.id,
-        message: text,
-        questionsActuelles: studioQuestions,
-        dureeMinutes: studioDuree,
-        scoreMinimum: studioScoreMin,
-        titreTest: studioTitre,
-      });
-
-      const reply = res.data;
-      const agentMsgTime = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      setStudioChatHistory((prev) => [
-        ...prev,
-        { role: 'agent', text: reply.messageAgent, time: agentMsgTime },
-      ]);
-
-      if (reply.questions && reply.questions.length > 0) {
-        setStudioQuestions(reply.questions);
-      }
-      if (reply.titreTest) setStudioTitre(reply.titreTest);
-      if (reply.description) setStudioDescription(reply.description);
-      if (reply.dureeMinutes) setStudioDuree(reply.dureeMinutes);
-      if (reply.scoreMinimum) setStudioScoreMin(reply.scoreMinimum);
-
-      toast.success('Test mis à jour par l’agent IA !');
-    } catch (err: any) {
-      const agentMsgTime = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-      setStudioChatHistory((prev) => [
-        ...prev,
-        {
-          role: 'agent',
-          text: "Désolé, une erreur s'est produite lors de l'échange avec l'agent IA. Vous pouvez réessayer ou modifier les questions manuellement à droite.",
-          time: agentMsgTime,
-        },
-      ]);
-      toast.error('Erreur lors de la communication avec l’agent IA');
-    } finally {
-      setAgentThinking(false);
-    }
   };
 
   const handleUpdateQuestion = (index: number, updated: Partial<QuestionDTO>) => {
@@ -356,19 +208,10 @@ export const CompanyDashboard: React.FC = () => {
 
   const handleDeleteQuestion = (index: number) => {
     setStudioQuestions((prev) => prev.filter((_, i) => i !== index));
-    toast.info('Question supprimée.');
   };
 
   const handleAddManualQuestion = () => {
-    const newQ: QuestionDTO = {
-      id: Date.now(),
-      question: 'Nouvelle question technique à éditer ?',
-      options: ['Option A', 'Option B', 'Option C', 'Option D'],
-      bonneReponse: 0,
-      explication: 'Explication technique détaillée de la solution.',
-    };
-    setStudioQuestions((prev) => [...prev, newQ]);
-    toast.success('Nouvelle question ajoutée au studio !');
+    setStudioQuestions((prev) => [...prev, createEmptyQuestion()]);
   };
 
   const handleSaveStudioTest = async (publier: boolean) => {
@@ -376,51 +219,64 @@ export const CompanyDashboard: React.FC = () => {
       toast.warning('Veuillez sélectionner une offre d’emploi associée.');
       return;
     }
+    const finalTitre = studioTitre.trim();
+    if (!finalTitre) {
+      toast.warning('Veuillez saisir un titre pour le test technique.');
+      return;
+    }
     if (studioQuestions.length === 0) {
-      toast.warning('Le test doit comporter au moins une question QCM.');
+      toast.warning('Ajoutez au moins une question QCM avant d’enregistrer.');
+      return;
+    }
+    if (studioDuree < 1 || studioDuree > 240) {
+      toast.warning('La durée du test doit être comprise entre 1 et 240 minutes.');
+      return;
+    }
+    if (studioScoreMin < 0 || studioScoreMin > 100) {
+      toast.warning('Le score minimum doit être compris entre 0 et 100%.');
       return;
     }
 
-    let finalTitre = studioTitre.trim();
-
-    // Si on publie le test, demander à l'utilisateur de confirmer ou personnaliser le nom du test
-    if (publier) {
-      const defaultName = finalTitre || (studioOffre ? `Évaluation Technique - ${studioOffre.titre}` : 'Test Technique QCM');
-      const { value: nomSaisi, isConfirmed } = await Swal.fire({
-        title: 'Nom du Test Technique',
-        text: 'Veuillez saisir ou confirmer le nom de ce test avant de le publier pour les candidats :',
-        input: 'text',
-        inputValue: defaultName,
-        inputPlaceholder: 'Ex: Évaluation Senior React & Spring Boot',
-        showCancelButton: true,
-        confirmButtonText: '🚀 Confirmer et Publier',
-        cancelButtonText: 'Annuler',
-        confirmButtonColor: '#10b981',
-        cancelButtonColor: '#64748b',
-        inputValidator: (value) => {
-          if (!value || !value.trim()) {
-            return 'Le nom du test technique est obligatoire.';
-          }
-          return null;
-        },
-      });
-
-      if (!isConfirmed || !nomSaisi) {
-        return; // L'utilisateur a annulé la publication
+    // Validate every question and trim empty trailing options while preserving correct answer index
+    const cleanedQuestions: QuestionDTO[] = [];
+    for (let i = 0; i < studioQuestions.length; i++) {
+      const q = studioQuestions[i];
+      if (!q.question || !q.question.trim()) {
+        toast.warning(`La question #${i + 1} est vide.`);
+        return;
       }
-      finalTitre = nomSaisi.trim();
-      setStudioTitre(finalTitre);
+      const trimmedOpts = q.options.map((o) => o.trim());
+      const nonEmptyIndices = trimmedOpts
+        .map((val, idx) => (val ? idx : -1))
+        .filter((idx) => idx !== -1);
+      if (nonEmptyIndices.length < 2) {
+        toast.warning(`La question #${i + 1} doit avoir au moins 2 choix renseignés.`);
+        return;
+      }
+      if (!trimmedOpts[q.bonneReponse]) {
+        toast.warning(`La bonne réponse sélectionnée pour la question #${i + 1} est vide.`);
+        return;
+      }
+      const newCorrectIdx = nonEmptyIndices.indexOf(q.bonneReponse);
+      cleanedQuestions.push({
+        id: i + 1,
+        question: q.question.trim(),
+        options: nonEmptyIndices.map((idx) => trimmedOpts[idx]),
+        bonneReponse: newCorrectIdx,
+        explication: q.explication ? q.explication.trim() : '',
+      });
     }
 
     setSavingStudioTest(true);
     try {
       const payload = {
         offreId: studioOffre.id,
-        titre: finalTitre || `Test Technique - ${studioOffre.titre}`,
-        description: studioDescription.trim() || 'Évaluation technique',
-        dureeMinutes: Number(studioDuree) || 20,
-        scoreMinimum: Number(studioScoreMin) || 60,
-        questions: studioQuestions,
+        titre: finalTitre,
+        description: studioDescription.trim(),
+        dureeMinutes: Number(studioDuree),
+        scoreMinimum: Number(studioScoreMin),
+        questions: cleanedQuestions,
+        questionsCustom: cleanedQuestions,
         publie: publier,
         statut: publier ? 'PUBLIE' : 'BROUILLON',
       };
@@ -435,10 +291,10 @@ export const CompanyDashboard: React.FC = () => {
       await loadCompanyData();
 
       await showProfessionalSuccessModal(
-        publier ? '🚀 Test Validé & Publié !' : '💾 Brouillon Enregistré',
+        publier ? 'Test Technique Publié !' : 'Brouillon Enregistré',
         publier
-          ? `Le test « ${payload.titre} » est désormais actif et disponible pour les candidats postulant à « ${studioOffre.titre} ».`
-          : `Le test « ${payload.titre} » a été sauvegardé en brouillon. Vous pourrez continuer à l'éditer avec l'agent IA et le publier.`
+          ? `Le test « ${payload.titre} » (${cleanedQuestions.length} question(s)) est désormais disponible pour les candidats actifs sur « ${studioOffre.titre} ».`
+          : `Le test « ${payload.titre} » a été enregistré en brouillon.`
       );
     } catch (err: any) {
       toast.error(err, 'Enregistrement du test');
@@ -450,10 +306,26 @@ export const CompanyDashboard: React.FC = () => {
   const handleQuickPublishTest = async (testId: number) => {
     try {
       await api.patch(`/api/evaluations-tests/tests/${testId}/publier`);
-      toast.success('Test technique validé et publié avec succès !');
+      toast.success('Test technique publié avec succès !');
       await loadCompanyData();
-    } catch {
-      toast.error('Impossible de publier ce test.');
+    } catch (err: any) {
+      toast.error(err, 'Publication du test');
+    }
+  };
+
+  const handleDeleteTest = async (testId: number) => {
+    const ok = await confirmProfessionalAction(
+      'Supprimer ce test technique ?',
+      'Cette action est irréversible. Un test déjà passé par des candidats ne peut pas être supprimé.',
+      'Supprimer'
+    );
+    if (!ok) return;
+    try {
+      await api.delete(`/api/evaluations-tests/tests/${testId}`);
+      toast.success('Test technique supprimé.');
+      await loadCompanyData();
+    } catch (err: any) {
+      toast.error(err, 'Suppression du test');
     }
   };
 
@@ -818,9 +690,9 @@ export const CompanyDashboard: React.FC = () => {
     },
     {
       id: 'applicants',
-      label: lang === 'ar' ? 'الترشيحات والتقييمات' : 'Candidatures & Évaluations',
+      label: lang === 'ar' ? 'الترشيحات' : 'Candidatures reçues',
       laIcon: 'la la-file-invoice',
-      badge: candidatures.length,
+      badge: candidatures.filter((c) => c.statut !== 'RETIREE').length,
     },
     {
       id: 'tests',
@@ -1109,6 +981,7 @@ export const CompanyDashboard: React.FC = () => {
                                 onClick={(e) => {
                                   e.preventDefault();
                                   setFilterOfferId(String(o.id));
+                                  setFilterAppStatus('ALL');
                                   setActiveTab('applicants');
                                 }}
                               >
@@ -1199,18 +1072,22 @@ export const CompanyDashboard: React.FC = () => {
                       }}
                     >
                       <option value="EN_ATTENTE">En attente de décision ({candidatures.filter((c) => c.statut === 'EN_ATTENTE' || c.statut === 'EN_COURS_EXAMEN').length})</option>
+                      <option value="ENTRETIEN">Entretien planifié ({candidatures.filter((c) => c.statut === 'ENTRETIEN').length})</option>
                       <option value="ACCEPTEE">Candidatures acceptées ({candidatures.filter((c) => c.statut === 'ACCEPTEE').length})</option>
                       <option value="REFUSEE">Candidatures refusées ({candidatures.filter((c) => c.statut === 'REFUSEE').length})</option>
-                      <option value="ENTRETIEN">Entretien planifié ({candidatures.filter((c) => c.statut === 'ENTRETIEN').length})</option>
+                      <option value="RETIREE">Retirées par le candidat ({candidatures.filter((c) => c.statut === 'RETIREE').length})</option>
                       <option value="ALL">Toutes les candidatures ({candidatures.length})</option>
                     </select>
                   </div>
                 </div>
                 <div className="widget-content">
                   <div className="row">
-                    {filteredCandidatures.map((c) => (
+                    {filteredCandidatures.map((c) => {
+                      const candPassage = passagesTests.find((p) => p.candidatureId === c.id);
+                      const cvHref = resolveFileUrl(c.cvUrlSpecifique || c.candidatCvUrl);
+                      return (
                       <div key={c.id} className="candidate-block-three col-lg-12 col-md-12 col-sm-12">
-                        <div className="inner-box">
+                        <div className="inner-box" style={c.statut === 'RETIREE' ? { opacity: 0.78, background: '#f8fafc' } : undefined}>
                           <div className="content">
                             <figure className="image">
                               <img src="/images/resource/candidate-6.png" alt={c.candidatNom} />
@@ -1232,14 +1109,9 @@ export const CompanyDashboard: React.FC = () => {
                               <li>
                                 <span className="icon la la-envelope"></span> {c.candidatEmail}
                               </li>
-                              {c.scoreMatching && (
-                                <li style={{ color: '#1967d2', fontWeight: 600 }}>
-                                  Compatibilité : {c.scoreMatching}%
-                                </li>
-                              )}
-                              {evaluationsIA[c.id] && (
-                                <li style={{ fontWeight: 700, color: '#059669' }}>
-                                  ⭐ {lang === 'ar' ? 'تقييم الملف' : 'Note d’évaluation'} : {evaluationsIA[c.id].noteSur20}/20 ({evaluationsIA[c.id].recommandation})
+                              {candPassage && (
+                                <li style={{ fontWeight: 700, color: candPassage.reussi ? '#059669' : '#dc2626' }}>
+                                  📝 Test QCM : {candPassage.score}% ({candPassage.bonnesReponses}/{candPassage.totalQuestions})
                                 </li>
                               )}
                             </ul>
@@ -1255,21 +1127,6 @@ export const CompanyDashboard: React.FC = () => {
                                   ))}
                               </ul>
                             )}
-                            {evaluationsIA[c.id]?.synthese && (
-                              <div
-                                style={{
-                                  background: 'linear-gradient(135deg, #f0fdf4, #eff6ff)',
-                                  border: '1px solid #bbf7d0',
-                                  borderRadius: '8px',
-                                  padding: '10px 14px',
-                                  marginTop: '10px',
-                                  fontSize: '13px',
-                                  color: '#166534',
-                                }}
-                              >
-                                <strong>📋 {lang === 'ar' ? 'تحليل التقييم :' : 'Synthèse d’évaluation :'}</strong> {evaluationsIA[c.id].synthese}
-                              </div>
-                            )}
                             {c.lettreMotivation && (
                               <p style={{ fontSize: '13px', color: '#696969', marginTop: '10px', marginBottom: 0 }}>
                                 <strong>Motivation :</strong> {c.lettreMotivation}
@@ -1279,30 +1136,10 @@ export const CompanyDashboard: React.FC = () => {
 
                           <div className="option-box">
                             <ul className="option-list">
-                              <li>
-                                <button
-                                  type="button"
-                                  onClick={() => handleOpenEvaluationModal(c)}
-                                  data-text={lang === 'ar' ? 'تقييم الملف' : 'Évaluation du dossier'}
-                                  title={lang === 'ar' ? 'عرض التقييم المفصل للملف' : "Consulter l'évaluation détaillée du dossier"}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    width: '30px',
-                                    height: '30px',
-                                    background: '#e0e7ff',
-                                    color: '#4338ca',
-                                    borderRadius: '8px',
-                                  }}
-                                >
-                                  <span className="la la-brain"></span>
-                                </button>
-                              </li>
-                              {c.candidatCvUrl && (
+                              {cvHref && (
                                 <li>
                                   <a
-                                    href={c.candidatCvUrl}
+                                    href={cvHref}
                                     target="_blank"
                                     rel="noreferrer"
                                     data-text="Télécharger / Voir CV PDF"
@@ -1318,7 +1155,7 @@ export const CompanyDashboard: React.FC = () => {
                                       borderRadius: '8px',
                                     }}
                                   >
-                                    <span className="la la-download"></span>
+                                    <span className="la la-file-pdf"></span>
                                   </a>
                                 </li>
                               )}
@@ -1392,13 +1229,41 @@ export const CompanyDashboard: React.FC = () => {
                                       borderRadius: '20px',
                                       fontSize: '12px',
                                       fontWeight: 700,
-                                      background: c.statut === 'ACCEPTEE' ? '#ecfdf5' : '#fef2f2',
-                                      color: c.statut === 'ACCEPTEE' ? '#059669' : '#dc2626',
-                                      border: `1px solid ${c.statut === 'ACCEPTEE' ? '#a7f3d0' : '#fecaca'}`,
+                                      background:
+                                        c.statut === 'ACCEPTEE'
+                                          ? '#ecfdf5'
+                                          : c.statut === 'RETIREE'
+                                          ? '#f1f5f9'
+                                          : '#fef2f2',
+                                      color:
+                                        c.statut === 'ACCEPTEE'
+                                          ? '#059669'
+                                          : c.statut === 'RETIREE'
+                                          ? '#475569'
+                                          : '#dc2626',
+                                      border: `1px solid ${
+                                        c.statut === 'ACCEPTEE'
+                                          ? '#a7f3d0'
+                                          : c.statut === 'RETIREE'
+                                          ? '#cbd5e1'
+                                          : '#fecaca'
+                                      }`,
                                     }}
                                   >
-                                    <i className={c.statut === 'ACCEPTEE' ? 'la la-check-circle' : 'la la-times-circle'}></i>
-                                    {c.statut === 'ACCEPTEE' ? 'Candidature acceptée' : 'Candidature refusée'}
+                                    <i
+                                      className={
+                                        c.statut === 'ACCEPTEE'
+                                          ? 'la la-check-circle'
+                                          : c.statut === 'RETIREE'
+                                          ? 'la la-undo'
+                                          : 'la la-times-circle'
+                                      }
+                                    ></i>
+                                    {c.statut === 'ACCEPTEE'
+                                      ? 'Candidature acceptée'
+                                      : c.statut === 'RETIREE'
+                                      ? 'Retirée par le candidat'
+                                      : 'Candidature refusée'}
                                   </span>
                                 </li>
                               )}
@@ -1406,7 +1271,8 @@ export const CompanyDashboard: React.FC = () => {
                           </div>
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               </div>
@@ -1415,7 +1281,7 @@ export const CompanyDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Onglet Tests Techniques QCM & Studio Agent IA */}
+      {/* Onglet Tests Techniques QCM */}
       {activeTab === 'tests' && (
         <div className="row">
           <div className="col-lg-12">
@@ -1423,9 +1289,9 @@ export const CompanyDashboard: React.FC = () => {
               <div className="tabs-box">
                 <div className="widget-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                   <div>
-                    <h4 style={{ margin: 0 }}>Tests Techniques & Évaluations QCM ({testsTechniques.length})</h4>
+                    <h4 style={{ margin: 0 }}>Tests Techniques QCM ({testsTechniques.length})</h4>
                     <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
-                      Concevez, dialoguez avec l'agent IA, vérifiez et publiez vos tests QCM avant mise à disposition des candidats.
+                      Créez vos propres questions QCM, définissez la bonne réponse, la durée et le seuil de réussite, puis publiez vos tests pour vos candidats.
                     </p>
                   </div>
                   <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -1439,10 +1305,10 @@ export const CompanyDashboard: React.FC = () => {
                         openTestStudio(undefined, offres[0]);
                       }}
                       className="theme-btn btn-style-one"
-                      style={{ padding: '9px 18px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+                      style={{ padding: '9px 18px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '8px', border: 'none', cursor: 'pointer' }}
                     >
-                      <i className="la la-magic"></i>
-                      ⚡ Studio Agent IA & Nouveau Test
+                      <i className="la la-plus"></i>
+                      Créer un Test Technique QCM
                     </button>
                   </div>
                 </div>
@@ -1450,10 +1316,10 @@ export const CompanyDashboard: React.FC = () => {
                 <div className="widget-content">
                   {testsTechniques.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '40px 20px', background: '#f8fafc', borderRadius: '14px', border: '1px dashed #cbd5e1' }}>
-                      <div style={{ fontSize: '42px', marginBottom: '10px' }}>🤖</div>
+                      <div style={{ fontSize: '42px', marginBottom: '10px' }}>📝</div>
                       <h5 style={{ fontWeight: 700, color: '#0f172a' }}>Aucun test technique n’est encore configuré</h5>
                       <p style={{ color: '#64748b', maxWidth: '520px', margin: '6px auto 16px', fontSize: '14px' }}>
-                        Utilisez l’Agent IA pour générer automatiquement un QCM adapté aux compétences de vos offres d’emploi. Vous pourrez réviser chaque question avant de la publier.
+                        Créez un questionnaire QCM personnalisé pour évaluer vos candidats sur les compétences réelles de votre offre d’emploi.
                       </p>
                       <button
                         type="button"
@@ -1465,9 +1331,9 @@ export const CompanyDashboard: React.FC = () => {
                           }
                         }}
                         className="theme-btn btn-style-one"
-                        style={{ padding: '10px 22px' }}
+                        style={{ padding: '10px 22px', border: 'none', cursor: 'pointer' }}
                       >
-                        ⚡ Ouvrir le Studio IA de Test
+                        + Créer mon premier Test QCM
                       </button>
                     </div>
                   ) : (
@@ -1492,16 +1358,18 @@ export const CompanyDashboard: React.FC = () => {
                               <tr key={t.id}>
                                 <td>
                                   <h6 style={{ fontWeight: 700, margin: 0 }}>{t.titre}</h6>
-                                  <span className="info" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', marginTop: '3px' }}>
-                                    {t.genereParIa ? '✨ Généré par Agent IA' : 'Manuel'}
-                                  </span>
+                                  {t.description && (
+                                    <span className="info" style={{ display: 'block', marginTop: '3px', color: '#64748b' }}>
+                                      {t.description}
+                                    </span>
+                                  )}
                                 </td>
                                 <td>
                                   <span style={{ fontWeight: 600, color: '#1e293b' }}>{t.offreTitre}</span>
                                 </td>
                                 <td>
                                   <span style={{ fontWeight: 700, color: '#4f46e5', background: '#eef2ff', padding: '3px 8px', borderRadius: '8px', fontSize: '13px' }}>
-                                    {t.questions?.length || 0} questions
+                                    {t.questions?.length || 0} question(s)
                                   </span>
                                 </td>
                                 <td>
@@ -1537,11 +1405,11 @@ export const CompanyDashboard: React.FC = () => {
                                   {new Date(t.dateCreation).toLocaleDateString('fr-FR')}
                                 </td>
                                 <td style={{ textAlign: 'right' }}>
-                                  <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
+                                  <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                     <button
                                       type="button"
                                       onClick={() => openTestStudio(t)}
-                                      title="Vérifier et modifier les questions dans le Studio IA"
+                                      title="Modifier les questions"
                                       style={{
                                         padding: '6px 12px',
                                         borderRadius: '8px',
@@ -1556,13 +1424,13 @@ export const CompanyDashboard: React.FC = () => {
                                         gap: '4px',
                                       }}
                                     >
-                                      ✏️ Vérifier & Modifier
+                                      ✏️ Modifier
                                     </button>
                                     {!isPublie && (
                                       <button
                                         type="button"
                                         onClick={() => handleQuickPublishTest(t.id)}
-                                        title="Valider et publier le test pour les candidats"
+                                        title="Publier le test pour les candidats"
                                         style={{
                                           padding: '6px 12px',
                                           borderRadius: '8px',
@@ -1578,6 +1446,25 @@ export const CompanyDashboard: React.FC = () => {
                                         }}
                                       >
                                         🚀 Publier
+                                      </button>
+                                    )}
+                                    {(!t.nombrePassages || t.nombrePassages === 0) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleDeleteTest(t.id)}
+                                        title="Supprimer ce test"
+                                        style={{
+                                          padding: '6px 10px',
+                                          borderRadius: '8px',
+                                          border: '1px solid #fecaca',
+                                          background: '#fef2f2',
+                                          color: '#dc2626',
+                                          fontSize: '12px',
+                                          fontWeight: 600,
+                                          cursor: 'pointer',
+                                        }}
+                                      >
+                                        🗑️
                                       </button>
                                     )}
                                   </div>
@@ -1833,7 +1720,7 @@ export const CompanyDashboard: React.FC = () => {
                     }}
                   >
                     <img
-                      src={entreprise?.logoUrl || '/images/resource/company-1.png'}
+                      src={resolveFileUrl(entreprise?.logoUrl) || '/images/resource/company-1.png'}
                       alt={entreprise?.nomEntreprise || 'Logo'}
                       style={{
                         width: '84px',
@@ -2229,9 +2116,11 @@ export const CompanyDashboard: React.FC = () => {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <div>
                 <h4 style={{ margin: 0, fontWeight: 700 }}>{selectedCandidateProfile.candidatNom}</h4>
-                <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#2563eb', fontWeight: 600 }}>
-                  {selectedCandidateProfile.candidatTitre || 'Ingénieur Logiciel'} · Score Matching : {selectedCandidateProfile.scoreMatching || 88}%
-                </p>
+                {selectedCandidateProfile.candidatTitre && (
+                  <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#2563eb', fontWeight: 600 }}>
+                    {selectedCandidateProfile.candidatTitre}
+                  </p>
+                )}
               </div>
               <button
                 onClick={() => setSelectedCandidateProfile(null)}
@@ -2288,7 +2177,9 @@ export const CompanyDashboard: React.FC = () => {
               </div>
             )}
 
-            {(selectedCandidateProfile.cvUrlSpecifique || selectedCandidateProfile.candidatCvUrl) && (
+            {(selectedCandidateProfile.cvUrlSpecifique || selectedCandidateProfile.candidatCvUrl) && (() => {
+              const resolvedCv = resolveFileUrl(selectedCandidateProfile.cvUrlSpecifique || selectedCandidateProfile.candidatCvUrl);
+              return (
               <div
                 style={{
                   marginBottom: '20px',
@@ -2311,7 +2202,7 @@ export const CompanyDashboard: React.FC = () => {
                 >
                   <span>📄 Aperçu direct du CV PDF ({selectedCandidateProfile.candidatNom})</span>
                   <a
-                    href={selectedCandidateProfile.cvUrlSpecifique || selectedCandidateProfile.candidatCvUrl || '#'}
+                    href={resolvedCv}
                     target="_blank"
                     rel="noreferrer"
                     style={{ color: '#93c5fd', textDecoration: 'underline' }}
@@ -2320,17 +2211,18 @@ export const CompanyDashboard: React.FC = () => {
                   </a>
                 </div>
                 <iframe
-                  src={selectedCandidateProfile.cvUrlSpecifique || selectedCandidateProfile.candidatCvUrl || ''}
+                  src={resolvedCv}
                   title="Aperçu CV Candidat"
                   style={{ width: '100%', height: '300px', border: 'none', background: '#fff' }}
                 />
               </div>
-            )}
+              );
+            })()}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', flexWrap: 'wrap' }}>
               {(selectedCandidateProfile.cvUrlSpecifique || selectedCandidateProfile.candidatCvUrl) && (
                 <a
-                  href={selectedCandidateProfile.cvUrlSpecifique || selectedCandidateProfile.candidatCvUrl || '#'}
+                  href={resolveFileUrl(selectedCandidateProfile.cvUrlSpecifique || selectedCandidateProfile.candidatCvUrl)}
                   target="_blank"
                   rel="noreferrer"
                   className="theme-btn btn-style-three"
@@ -2361,569 +2253,15 @@ export const CompanyDashboard: React.FC = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* MODAL ÉVALUATION IA & DÉCISION DU RECRUTEUR */}
-      {/* ========================================================================= */}
-      {selectedEvaluation && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.75)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 99999,
-            padding: '20px',
-          }}
-          onClick={() => setSelectedEvaluation(null)}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: '20px',
-              maxWidth: '820px',
-              width: '100%',
-              maxHeight: '92vh',
-              overflowY: 'auto',
-              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.35)',
-              padding: '32px',
-              position: 'relative',
-              border: '1px solid #e2e8f0',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px', borderBottom: '1px solid #f1f5f9', paddingBottom: '16px' }}>
-              <div>
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 12px', borderRadius: '20px', background: 'linear-gradient(135deg, #6366f1, #8b5cf6)', color: '#fff', fontSize: '12px', fontWeight: 700, marginBottom: '8px' }}>
-                  ⚡ {lang === 'ar' ? 'تقييم دقيق ودرجة الملف' : 'ÉVALUATION DU DOSSIER & SCORE'}
-                </span>
-                <h3 style={{ margin: 0, fontSize: '22px', fontWeight: 800, color: '#0f172a' }}>
-                  {selectedEvaluation.candidatNom}
-                </h3>
-                <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '14px' }}>
-                  Candidature pour le poste : <strong>{selectedEvaluation.offreTitre}</strong>
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedEvaluation(null)}
-                style={{
-                  background: '#f1f5f9',
-                  border: 'none',
-                  borderRadius: '50%',
-                  width: '36px',
-                  height: '36px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontSize: '18px',
-                  cursor: 'pointer',
-                  color: '#64748b',
-                }}
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Score & Recommandation Hero Banner */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                gap: '16px',
-                marginBottom: '24px',
-              }}
-            >
-              {/* Note sur 20 */}
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, #f8fafc, #ede9fe)',
-                  border: '2px solid #c7d2fe',
-                  borderRadius: '16px',
-                  padding: '20px',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#4338ca', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  Note Globale IA
-                </div>
-                <div style={{ fontSize: '46px', fontWeight: 900, color: '#312e81', lineHeight: 1.1, margin: '8px 0 4px' }}>
-                  {selectedEvaluation.noteSur20}
-                  <span style={{ fontSize: '20px', fontWeight: 600, color: '#6366f1' }}> / 20</span>
-                </div>
-                <div style={{ fontSize: '13px', color: '#64748b', fontWeight: 600 }}>
-                  Indice de matching : <strong>{selectedEvaluation.scoreGlobal}%</strong>
-                </div>
-              </div>
-
-              {/* Recommandation IA */}
-              <div
-                style={{
-                  background:
-                    selectedEvaluation.recommandation === 'ACCEPTER'
-                      ? 'linear-gradient(135deg, #ecfdf5, #d1fae5)'
-                      : selectedEvaluation.recommandation === 'ENTRETIEN'
-                      ? 'linear-gradient(135deg, #eff6ff, #dbeafe)'
-                      : 'linear-gradient(135deg, #fef2f2, #fee2e2)',
-                  border: `2px solid ${
-                    selectedEvaluation.recommandation === 'ACCEPTER'
-                      ? '#6ee7b7'
-                      : selectedEvaluation.recommandation === 'ENTRETIEN'
-                      ? '#93c5fd'
-                      : '#fca5a5'
-                  }`,
-                  borderRadius: '16px',
-                  padding: '20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ fontSize: '13px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', color: selectedEvaluation.recommandation === 'ACCEPTER' ? '#065f46' : selectedEvaluation.recommandation === 'ENTRETIEN' ? '#1e40af' : '#991b1b' }}>
-                  Recommandation Algorithmique
-                </div>
-                <div style={{ fontSize: '24px', fontWeight: 900, margin: '8px 0 4px', color: selectedEvaluation.recommandation === 'ACCEPTER' ? '#047857' : selectedEvaluation.recommandation === 'ENTRETIEN' ? '#1d4ed8' : '#b91c1c' }}>
-                  {selectedEvaluation.recommandation === 'ACCEPTER'
-                    ? '✓ ACCEPTER / EMBAUCHE'
-                    : selectedEvaluation.recommandation === 'ENTRETIEN'
-                    ? '📅 CONVOQUER ENTRETIEN'
-                    : '✗ NON RETENU'}
-                </div>
-                <div style={{ fontSize: '12px', color: '#475569', fontWeight: 600 }}>
-                  Niveau de confiance IA : {selectedEvaluation.niveauConfiance}%
-                </div>
-              </div>
-
-              {/* Test QCM Score si passé */}
-              <div
-                style={{
-                  background: 'linear-gradient(135deg, #f8fafc, #f1f5f9)',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '16px',
-                  padding: '20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ fontSize: '13px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>
-                  Test Technique QCM
-                </div>
-                <div style={{ fontSize: '30px', fontWeight: 800, color: selectedEvaluation.scoreTest != null ? '#059669' : '#94a3b8', margin: '8px 0 4px' }}>
-                  {selectedEvaluation.scoreTest != null ? `${selectedEvaluation.scoreTest}%` : 'En attente'}
-                </div>
-                <div style={{ fontSize: '12px', color: '#64748b' }}>
-                  {selectedEvaluation.scoreTest != null
-                    ? (selectedEvaluation.scoreTest >= 60 ? '✓ Test réussi avec succès' : 'Score en deçà du seuil')
-                    : 'Pas encore complété par le candidat'}
-                </div>
-              </div>
-            </div>
-
-            {/* Synthèse IA */}
-            {selectedEvaluation.synthese && (
-              <div style={{ background: '#f8fafc', borderLeft: '4px solid #6366f1', padding: '14px 18px', borderRadius: '0 12px 12px 0', marginBottom: '20px', fontSize: '14px', color: '#334155', lineHeight: 1.6 }}>
-                <strong>Synthèse de l’algorithme : </strong> {selectedEvaluation.synthese}
-              </div>
-            )}
-
-            {/* Détail des sous-scores */}
-            <div style={{ marginBottom: '24px' }}>
-              <h5 style={{ fontSize: '15px', fontWeight: 700, color: '#1e293b', marginBottom: '12px' }}>
-                📊 Grille d’évaluation multi-critères
-              </h5>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '12px' }}>
-                {[
-                  { label: 'Compétences Requises', val: selectedEvaluation.scoreCompetences, color: '#3b82f6' },
-                  { label: 'Expérience & Séniorité', val: selectedEvaluation.scoreExperience, color: '#10b981' },
-                  { label: 'Formation & Diplômes', val: selectedEvaluation.scoreFormation, color: '#8b5cf6' },
-                  { label: 'Motivation & Dossier', val: selectedEvaluation.scoreMotivation, color: '#f59e0b' },
-                ].map((item, idx) => (
-                  <div key={idx} style={{ background: '#f8fafc', padding: '12px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                      <span style={{ color: '#475569' }}>{item.label}</span>
-                      <strong style={{ color: item.color }}>{item.val}%</strong>
-                    </div>
-                    <div style={{ height: '8px', background: '#e2e8f0', borderRadius: '4px', overflow: 'hidden' }}>
-                      <div style={{ width: `${item.val}%`, height: '100%', background: item.color, borderRadius: '4px' }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Compétences détectées */}
-            {selectedEvaluation.competencesTrouvees && selectedEvaluation.competencesTrouvees.length > 0 && (
-              <div style={{ marginBottom: '20px' }}>
-                <span style={{ fontSize: '13px', fontWeight: 700, color: '#059669', display: 'block', marginBottom: '8px' }}>
-                  ✓ Compétences validées dans le profil :
-                </span>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                  {selectedEvaluation.competencesTrouvees.map((c, i) => (
-                    <span key={i} style={{ padding: '4px 10px', borderRadius: '12px', background: '#dcfce7', color: '#15803d', fontSize: '12px', fontWeight: 600 }}>
-                      ✓ {c}
-                    </span>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Points Forts & Recommandations */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px', marginBottom: '24px' }}>
-              {selectedEvaluation.pointsForts && selectedEvaluation.pointsForts.length > 0 && (
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '12px', padding: '14px' }}>
-                  <strong style={{ color: '#166534', fontSize: '14px', display: 'block', marginBottom: '8px' }}>
-                    🌟 Points forts clés :
-                  </strong>
-                  <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', color: '#14532d', lineHeight: 1.6 }}>
-                    {selectedEvaluation.pointsForts.map((pt, i) => (
-                      <li key={i}>{pt}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-
-              {selectedEvaluation.pointsAmelioration && selectedEvaluation.pointsAmelioration.length > 0 && (
-                <div style={{ background: '#fefce8', border: '1px solid #fef08a', borderRadius: '12px', padding: '14px' }}>
-                  <strong style={{ color: '#854d0e', fontSize: '14px', display: 'block', marginBottom: '8px' }}>
-                    💡 Recommandations pour l'échange :
-                  </strong>
-                  <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', color: '#713f12', lineHeight: 1.6 }}>
-                    {selectedEvaluation.pointsAmelioration.map((pt, i) => (
-                      <li key={i}>{pt}</li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
-
-            {/* Décision Actuelle si déjà validée */}
-            {selectedEvaluation.decisionRecruteur && (
-              <div style={{ padding: '14px 18px', borderRadius: '12px', background: '#f1f5f9', border: '1px solid #cbd5e1', marginBottom: '20px' }}>
-                <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569', textTransform: 'uppercase' }}>
-                  Décision déjà enregistrée :
-                </span>
-                <div style={{ fontSize: '16px', fontWeight: 800, color: '#0f172a', marginTop: '2px' }}>
-                  Statut : <span style={{ color: selectedEvaluation.decisionRecruteur === 'ACCEPTEE' ? '#059669' : selectedEvaluation.decisionRecruteur === 'ENTRETIEN' ? '#2563eb' : '#dc2626' }}>
-                    {selectedEvaluation.decisionRecruteur}
-                  </span>
-                </div>
-                {selectedEvaluation.commentaireRecruteur && (
-                  <p style={{ margin: '6px 0 0', fontSize: '13px', color: '#475569', fontStyle: 'italic' }}>
-                    « {selectedEvaluation.commentaireRecruteur} »
-                  </p>
-                )}
-              </div>
-            )}
-
-            {/* Section Validation de Décision */}
-            <div style={{ borderTop: '2px dashed #e2e8f0', paddingTop: '20px' }}>
-              <label style={{ display: 'block', fontSize: '14px', fontWeight: 700, color: '#1e293b', marginBottom: '8px' }}>
-                ✍️ Commentaire / Remarques du recruteur :
-              </label>
-              <textarea
-                value={decisionComment}
-                onChange={(e) => setDecisionComment(e.target.value)}
-                placeholder="Indiquez ici vos notes de cadrage, feedback technique ou instructions pour le candidat..."
-                rows={3}
-                style={{
-                  width: '100%',
-                  padding: '12px',
-                  borderRadius: '10px',
-                  border: '1px solid #cbd5e1',
-                  fontSize: '14px',
-                  fontFamily: 'inherit',
-                  marginBottom: '16px',
-                  boxSizing: 'border-box',
-                }}
-              />
-
-              {(() => {
-                const currentApp = candidatures.find((c) => c.id === selectedEvaluation.candidatureId);
-                const isFinalized =
-                  currentApp?.statut === 'ACCEPTEE' ||
-                  currentApp?.statut === 'REFUSEE' ||
-                  currentApp?.statut === 'RETIREE';
-
-                if (isFinalized) {
-                  return (
-                    <div
-                      style={{
-                        padding: '12px 16px',
-                        borderRadius: '10px',
-                        background: currentApp?.statut === 'ACCEPTEE' ? '#f0fdf4' : '#fef2f2',
-                        border: `1px solid ${currentApp?.statut === 'ACCEPTEE' ? '#86efac' : '#fca5a5'}`,
-                        color: currentApp?.statut === 'ACCEPTEE' ? '#15803d' : '#b91c1c',
-                        fontWeight: 700,
-                        fontSize: '13.5px',
-                        textAlign: 'center',
-                      }}
-                    >
-                      🔒 Décision finale déjà enregistrée ({currentApp?.statut}) — aucune modification supplémentaire n’est autorisée.
-                    </div>
-                  );
-                }
-
-                return (
-                  <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                    <button
-                      type="button"
-                      disabled={validatingDecision}
-                      onClick={() => handleValiderDecision(selectedEvaluation.candidatureId, 'REFUSEE')}
-                      style={{
-                        padding: '12px 20px',
-                        borderRadius: '10px',
-                        border: '1px solid #fca5a5',
-                        background: '#fef2f2',
-                        color: '#b91c1c',
-                        fontWeight: 700,
-                        cursor: validatingDecision ? 'not-allowed' : 'pointer',
-                        fontSize: '14px',
-                      }}
-                    >
-                      ❌ Refuser
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={validatingDecision}
-                      onClick={() => handleValiderDecision(selectedEvaluation.candidatureId, 'ENTRETIEN')}
-                      style={{
-                        padding: '12px 22px',
-                        borderRadius: '10px',
-                        border: 'none',
-                        background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
-                        color: '#ffffff',
-                        fontWeight: 700,
-                        cursor: validatingDecision ? 'not-allowed' : 'pointer',
-                        fontSize: '14px',
-                        boxShadow: '0 4px 12px rgba(37, 99, 235, 0.25)',
-                      }}
-                    >
-                      📅 Convoquer à un entretien
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={validatingDecision}
-                      onClick={() => handleValiderDecision(selectedEvaluation.candidatureId, 'ACCEPTEE')}
-                      style={{
-                        padding: '12px 24px',
-                        borderRadius: '10px',
-                        border: 'none',
-                        background: 'linear-gradient(135deg, #10b981, #059669)',
-                        color: '#ffffff',
-                        fontWeight: 700,
-                        cursor: validatingDecision ? 'not-allowed' : 'pointer',
-                        fontSize: '14px',
-                        boxShadow: '0 4px 12px rgba(16, 185, 129, 0.3)',
-                      }}
-                    >
-                      ✅ Valider & Accepter la candidature
-                    </button>
-                  </div>
-                );
-              })()}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL CRÉATION TEST TECHNIQUE IA */}
-      {/* ========================================================================= */}
-      {showCreateTestModal && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.75)',
-            backdropFilter: 'blur(8px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 99999,
-            padding: '20px',
-          }}
-          onClick={() => setShowCreateTestModal(false)}
-        >
-          <div
-            style={{
-              background: '#ffffff',
-              borderRadius: '20px',
-              maxWidth: '620px',
-              width: '100%',
-              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.35)',
-              padding: '32px',
-              border: '1px solid #e2e8f0',
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-              <div>
-                <span style={{ fontSize: '12px', fontWeight: 700, color: '#6366f1', textTransform: 'uppercase' }}>
-                  🤖 Intelligence Artificielle
-                </span>
-                <h3 style={{ margin: '4px 0 0', fontSize: '20px', fontWeight: 800, color: '#0f172a' }}>
-                  Créer un Test Technique QCM
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCreateTestModal(false)}
-                style={{
-                  background: '#f1f5f9',
-                  border: 'none',
-                  borderRadius: '50%',
-                  width: '32px',
-                  height: '32px',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  cursor: 'pointer',
-                }}
-              >
-                ✕
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateTestIa}>
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                  Offre d'emploi associée :
-                </label>
-                <select
-                  value={targetOfferForTest?.id || ''}
-                  onChange={(e) => {
-                    const sel = offres.find((o) => o.id === Number(e.target.value));
-                    setTargetOfferForTest(sel || null);
-                    if (sel) {
-                      setTestForm((prev) => ({
-                        ...prev,
-                        titre: `Test Technique IA - ${sel.titre}`,
-                        competencesCibles: sel.competencesRequises || '',
-                      }));
-                    }
-                  }}
-                  required
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1' }}
-                >
-                  <option value="">Sélectionnez une offre...</option>
-                  {offres.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.titre} ({o.localisation})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div style={{ marginBottom: '14px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                  Titre du test QCM :
-                </label>
-                <input
-                  type="text"
-                  value={testForm.titre}
-                  onChange={(e) => setTestForm({ ...testForm, titre: e.target.value })}
-                  placeholder="Ex: Évaluation Senior React & Spring Boot"
-                  required
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                />
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '14px' }}>
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                    Durée (minutes) :
-                  </label>
-                  <input
-                    type="number"
-                    min="5"
-                    max="120"
-                    value={testForm.dureeMinutes}
-                    onChange={(e) => setTestForm({ ...testForm, dureeMinutes: Number(e.target.value) })}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                  />
-                </div>
-                <div>
-                  <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                    Score minimum requis (%) :
-                  </label>
-                  <input
-                    type="number"
-                    min="20"
-                    max="100"
-                    value={testForm.scoreMinimum}
-                    onChange={(e) => setTestForm({ ...testForm, scoreMinimum: Number(e.target.value) })}
-                    style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                  />
-                </div>
-              </div>
-
-              <div style={{ marginBottom: '18px' }}>
-                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
-                  Compétences à cibler par l'IA :
-                </label>
-                <input
-                  type="text"
-                  value={testForm.competencesCibles}
-                  onChange={(e) => setTestForm({ ...testForm, competencesCibles: e.target.value })}
-                  placeholder="Ex: Java 21, Spring Boot, React, PostgreSQL"
-                  style={{ width: '100%', padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }}
-                />
-                <span style={{ fontSize: '12px', color: '#64748b', marginTop: '4px', display: 'block' }}>
-                  L'IA génère automatiquement 5 questions à choix multiples adaptées à ces technologies avec explications didactiques.
-                </span>
-              </div>
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateTestModal(false)}
-                  style={{ padding: '10px 18px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#475569', fontWeight: 600, cursor: 'pointer' }}
-                >
-                  Annuler
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingTest || !targetOfferForTest}
-                  style={{
-                    padding: '10px 22px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: 'linear-gradient(135deg, #6366f1, #4f46e5)',
-                    color: '#fff',
-                    fontWeight: 700,
-                    cursor: (creatingTest || !targetOfferForTest) ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                  }}
-                >
-                  {creatingTest ? 'Génération du test en cours...' : '⚡ Générer et Activer le Test'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL : STUDIO AGENT IA & VÉRIFICATEUR DE TEST TECHNIQUE */}
+      {/* MODAL : ÉDITEUR MANUEL DE TEST TECHNIQUE QCM */}
       {/* ========================================================================= */}
       {studioOpen && (
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(15, 23, 42, 0.8)',
-            backdropFilter: 'blur(8px)',
+            background: 'rgba(15, 23, 42, 0.78)',
+            backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -2935,740 +2273,281 @@ export const CompanyDashboard: React.FC = () => {
           <div
             style={{
               background: '#ffffff',
-              borderRadius: '20px',
-              maxWidth: studioView === 'split' ? '1280px' : '960px',
+              borderRadius: '18px',
+              maxWidth: '920px',
               width: '100%',
-              height: '92vh',
+              maxHeight: '92vh',
               display: 'flex',
               flexDirection: 'column',
-              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.45)',
+              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.4)',
               border: '1px solid #e2e8f0',
               overflow: 'hidden',
-              transition: 'max-width 0.25s ease',
             }}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header du Studio avec Bascule Chat / Test et Bouton Publier */}
+            {/* Header */}
             <div
               style={{
-                padding: '14px 22px',
+                padding: '16px 24px',
                 borderBottom: '1px solid #e2e8f0',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 background: '#f8fafc',
-                flexWrap: 'wrap',
-                gap: '12px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                <span
-                  style={{
-                    background: 'linear-gradient(135deg, #6366f1, #4f46e5)',
-                    color: '#fff',
-                    borderRadius: '12px',
-                    width: '40px',
-                    height: '40px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '20px',
-                  }}
-                >
-                  🤖
+              <div>
+                <h4 style={{ margin: 0, fontSize: '18px', fontWeight: 800, color: '#0f172a' }}>
+                  {editingTestId ? 'Modifier le Test Technique QCM' : 'Créer un Test Technique QCM'}
+                </h4>
+                <span style={{ fontSize: '12px', color: '#64748b' }}>
+                  Rédigez vos propres questions, choix de réponses et indiquez la bonne réponse.
                 </span>
-                <div>
-                  <h4 style={{ margin: 0, fontSize: '17px', fontWeight: 800, color: '#0f172a' }}>
-                    Studio de Test Technique
-                  </h4>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12px', color: '#64748b' }}>
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#16a34a', fontWeight: 600 }}>
-                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#16a34a' }}></span>
-                      Agent IA OpenRouter
-                    </span>
-                    <span>•</span>
-                    <span style={{ maxWidth: '240px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      Offre : <strong>{studioOffre?.titre || 'Poste'}</strong>
-                    </span>
-                  </div>
-                </div>
               </div>
-
-              {/* BARRE DE BASCULE : CHAT IA <-> TEST QCM <-> CÔTE À CÔTE */}
-              <div
+              <button
+                type="button"
+                onClick={() => setStudioOpen(false)}
                 style={{
-                  display: 'flex',
                   background: '#e2e8f0',
-                  padding: '4px',
-                  borderRadius: '12px',
-                  gap: '4px',
+                  border: 'none',
+                  borderRadius: '50%',
+                  width: '34px',
+                  height: '34px',
+                  cursor: 'pointer',
+                  fontWeight: 700,
                 }}
               >
-                <button
-                  type="button"
-                  onClick={() => setStudioView('chat')}
-                  style={{
-                    padding: '7px 16px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: studioView === 'chat' ? '#ffffff' : 'transparent',
-                    color: studioView === 'chat' ? '#4f46e5' : '#64748b',
-                    fontWeight: studioView === 'chat' ? 800 : 600,
-                    cursor: 'pointer',
-                    fontSize: '13px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: studioView === 'chat' ? '0 2px 6px rgba(0,0,0,0.08)' : 'none',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  <span>💬</span> Boîte de Chat IA
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStudioView('test')}
-                  style={{
-                    padding: '7px 16px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: studioView === 'test' ? '#ffffff' : 'transparent',
-                    color: studioView === 'test' ? '#4f46e5' : '#64748b',
-                    fontWeight: studioView === 'test' ? 800 : 600,
-                    cursor: 'pointer',
-                    fontSize: '13px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: studioView === 'test' ? '0 2px 6px rgba(0,0,0,0.08)' : 'none',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  <span>📝</span> Boîte de Test ({studioQuestions.length})
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStudioView('split')}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: studioView === 'split' ? '#ffffff' : 'transparent',
-                    color: studioView === 'split' ? '#4f46e5' : '#64748b',
-                    fontWeight: studioView === 'split' ? 800 : 600,
-                    cursor: 'pointer',
-                    fontSize: '13px',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    boxShadow: studioView === 'split' ? '0 2px 6px rgba(0,0,0,0.08)' : 'none',
-                    transition: 'all 0.15s ease',
-                  }}
-                >
-                  <span>⚡</span> Côte à Côte
-                </button>
-              </div>
-
-              {/* BOUTONS D'ACTION RAPIDE EN EN-TÊTE DONT LE BOUTON PUBLIER */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <button
-                  type="button"
-                  disabled={savingStudioTest || studioQuestions.length === 0}
-                  onClick={() => handleSaveStudioTest(false)}
-                  style={{
-                    padding: '8px 14px',
-                    borderRadius: '8px',
-                    border: '1px solid #cbd5e1',
-                    background: '#ffffff',
-                    color: '#334155',
-                    fontWeight: 700,
-                    cursor: savingStudioTest || studioQuestions.length === 0 ? 'not-allowed' : 'pointer',
-                    fontSize: '12px',
-                  }}
-                  title="Sauvegarder en brouillon"
-                >
-                  💾 Brouillon
-                </button>
-
-                <button
-                  type="button"
-                  disabled={savingStudioTest || studioQuestions.length === 0}
-                  onClick={() => handleSaveStudioTest(true)}
-                  style={{
-                    padding: '8px 18px',
-                    borderRadius: '8px',
-                    border: 'none',
-                    background: 'linear-gradient(135deg, #10b981, #059669)',
-                    color: '#ffffff',
-                    fontWeight: 800,
-                    cursor: savingStudioTest || studioQuestions.length === 0 ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontSize: '13px',
-                    boxShadow: '0 4px 12px rgba(16, 185, 129, 0.35)',
-                  }}
-                  title="Valider et publier immédiatement le test pour les candidats"
-                >
-                  {savingStudioTest ? 'Publication...' : '🚀 Publier le Test'}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setStudioOpen(false)}
-                  style={{
-                    background: '#e2e8f0',
-                    border: 'none',
-                    borderRadius: '50%',
-                    width: '32px',
-                    height: '32px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    cursor: 'pointer',
-                    fontSize: '16px',
-                    color: '#475569',
-                    marginLeft: '4px',
-                  }}
-                >
-                  ✕
-                </button>
-              </div>
+                ✕
+              </button>
             </div>
 
-            {/* Corps du Studio avec bascule Chat / Test / Split */}
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns:
-                  studioView === 'chat'
-                    ? '1fr'
-                    : studioView === 'test'
-                    ? '1fr'
-                    : '420px 1fr',
-                flex: 1,
-                minHeight: 0,
-              }}
-            >
-              {/* ========================================================================= */}
-              {/* PANNEAU 1 : BOÎTE DE CHAT AVEC L'AGENT IA */}
-              {/* ========================================================================= */}
-              {(studioView === 'chat' || studioView === 'split') && (
-                <div
-                  style={{
-                    borderRight: studioView === 'split' ? '1px solid #e2e8f0' : 'none',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    background: '#f8fafc',
-                    minHeight: 0,
-                  }}
-                >
-                  {/* Bannière d'aide & bascule rapide vers le test */}
-                  {studioView === 'chat' && (
-                    <div
-                      style={{
-                        padding: '10px 18px',
-                        background: '#eff6ff',
-                        borderBottom: '1px solid #dbeafe',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
+            {/* Body */}
+            <div style={{ padding: '22px 24px', overflowY: 'auto', flex: 1 }}>
+              {/* Test Settings */}
+              <div
+                style={{
+                  background: '#f8fafc',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '12px',
+                  padding: '16px',
+                  marginBottom: '20px',
+                }}
+              >
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Offre d’emploi associée *
+                    </label>
+                    <select
+                      value={studioOffre?.id || ''}
+                      disabled={!!editingTestId}
+                      onChange={(e) => {
+                        const found = offres.find((o) => o.id === Number(e.target.value)) || null;
+                        setStudioOffre(found);
+                        if (found && !editingTestId) {
+                          setStudioTitre(`Test Technique - ${found.titre}`);
+                        }
                       }}
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px' }}
                     >
-                      <span style={{ fontSize: '13px', color: '#1e40af', fontWeight: 600 }}>
-                        💬 Vous discutez avec l'Agent IA. Vous avez actuellement <strong>{studioQuestions.length} question(s)</strong> dans votre test.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setStudioView('test')}
-                        style={{
-                          padding: '5px 12px',
-                          borderRadius: '6px',
-                          border: 'none',
-                          background: '#2563eb',
-                          color: '#ffffff',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        Basculer vers la Boîte de Test ➔
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Suggestions rapides */}
-                  <div style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', background: '#ffffff' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 800, color: '#475569', textTransform: 'uppercase' }}>
-                      💡 Consignes rapides à l'Agent :
-                    </span>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '6px' }}>
-                      <button
-                        type="button"
-                        onClick={() => handleSendAgentMessage('Génère 5 questions de niveau Confirmé/Senior adaptées aux compétences requises de cette offre.')}
-                        style={{
-                          padding: '4px 8px',
-                          borderRadius: '6px',
-                          border: '1px solid #c7d2fe',
-                          background: '#eef2ff',
-                          color: '#3730a3',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ✨ 5 questions Senior
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSendAgentMessage('Ajoute 2 questions techniques poussées axées sur la sécurité, JWT et les failles OWASP.')}
-                        style={{
-                          padding: '4px 8px',
-                          borderRadius: '6px',
-                          border: '1px solid #c7d2fe',
-                          background: '#eef2ff',
-                          color: '#3730a3',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        🛡️ +2 Sécurité
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSendAgentMessage('Ajuste les questions pour les rendre plus pratiques avec des cas de code réels et pièges courants.')}
-                        style={{
-                          padding: '4px 8px',
-                          borderRadius: '6px',
-                          border: '1px solid #c7d2fe',
-                          background: '#eef2ff',
-                          color: '#3730a3',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        💻 Cas de code réels
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSendAgentMessage('Passe la durée du test à 25 minutes et le seuil de réussite à 70%.')}
-                        style={{
-                          padding: '4px 8px',
-                          borderRadius: '6px',
-                          border: '1px solid #fed7aa',
-                          background: '#fff7ed',
-                          color: '#c2410c',
-                          fontSize: '11px',
-                          fontWeight: 600,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        ⏱️ Durée 25m & 70%
-                      </button>
-                    </div>
+                      <option value="">Sélectionnez une offre...</option>
+                      {offres.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.titre}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
-                  {/* Historique du Chat */}
-                  <div
-                    style={{
-                      flex: 1,
-                      overflowY: 'auto',
-                      padding: '16px',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: '12px',
-                    }}
-                  >
-                    {studioChatHistory.map((msg, idx) => (
-                      <div
-                        key={idx}
-                        style={{
-                          alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                          maxWidth: studioView === 'chat' ? '70%' : '88%',
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start',
-                        }}
-                      >
-                        <div
-                          style={{
-                            padding: '10px 14px',
-                            borderRadius: msg.role === 'user' ? '14px 14px 2px 14px' : '14px 14px 14px 2px',
-                            background: msg.role === 'user' ? '#4f46e5' : '#ffffff',
-                            color: msg.role === 'user' ? '#ffffff' : '#0f172a',
-                            border: msg.role === 'user' ? 'none' : '1px solid #e2e8f0',
-                            boxShadow: '0 1px 3px rgba(0,0,0,0.06)',
-                            fontSize: '13px',
-                            lineHeight: 1.5,
-                            whiteSpace: 'pre-wrap',
-                          }}
-                        >
-                          {msg.text}
-                        </div>
-                        <span style={{ fontSize: '10px', color: '#94a3b8', marginTop: '3px', padding: '0 4px' }}>
-                          {msg.time}
-                        </span>
-                      </div>
-                    ))}
-
-                    {agentThinking && (
-                      <div style={{ alignSelf: 'flex-start', display: 'flex', alignItems: 'center', gap: '8px', padding: '8px 14px', background: '#ffffff', borderRadius: '14px', border: '1px solid #e2e8f0' }}>
-                        <span className="la la-spinner la-spin" style={{ color: '#4f46e5', fontSize: '16px' }}></span>
-                        <span style={{ fontSize: '12px', color: '#64748b' }}>L'agent IA prépare les questions du test...</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Input du Chat */}
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      handleSendAgentMessage();
-                    }}
-                    style={{
-                      padding: '12px 16px',
-                      borderTop: '1px solid #e2e8f0',
-                      background: '#ffffff',
-                      display: 'flex',
-                      gap: '8px',
-                    }}
-                  >
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Titre du test *
+                    </label>
                     <input
                       type="text"
-                      value={chatInput}
-                      onChange={(e) => setChatInput(e.target.value)}
-                      placeholder="Demandez à l'agent IA (ex: 'Ajoute 2 questions sur SQL', 'Modifie la difficulté')..."
-                      disabled={agentThinking}
-                      style={{
-                        flex: 1,
-                        padding: '10px 14px',
-                        borderRadius: '8px',
-                        border: '1px solid #cbd5e1',
-                        fontSize: '13px',
-                        boxSizing: 'border-box',
-                      }}
+                      value={studioTitre}
+                      onChange={(e) => setStudioTitre(e.target.value)}
+                      placeholder="Ex: Test Technique Java / React"
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px', boxSizing: 'border-box' }}
                     />
-                    <button
-                      type="submit"
-                      disabled={agentThinking || !chatInput.trim()}
-                      style={{
-                        padding: '10px 18px',
-                        borderRadius: '8px',
-                        border: 'none',
-                        background: agentThinking || !chatInput.trim() ? '#cbd5e1' : '#4f46e5',
-                        color: '#ffffff',
-                        cursor: agentThinking || !chatInput.trim() ? 'not-allowed' : 'pointer',
-                        fontWeight: 700,
-                        fontSize: '13px',
-                      }}
-                    >
-                      Envoyer
-                    </button>
-                  </form>
-                </div>
-              )}
-
-              {/* ========================================================================= */}
-              {/* PANNEAU 2 : BOÎTE DE TEST (VÉRIFICATEUR & QUESTIONS DU TEST) */}
-              {/* ========================================================================= */}
-              {(studioView === 'test' || studioView === 'split') && (
-                <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0, background: '#ffffff' }}>
-                  {/* Bannière de bascule vers le chat quand on est en mode test seul */}
-                  {studioView === 'test' && (
-                    <div
-                      style={{
-                        padding: '10px 20px',
-                        background: '#f8fafc',
-                        borderBottom: '1px solid #e2e8f0',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                      }}
-                    >
-                      <span style={{ fontSize: '13px', color: '#475569', fontWeight: 600 }}>
-                        📝 <strong>Boîte de Test</strong> : Vous visualisez et modifiez les questions du test avant de le publier.
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setStudioView('chat')}
-                        style={{
-                          padding: '5px 12px',
-                          borderRadius: '6px',
-                          border: '1px solid #c7d2fe',
-                          background: '#eef2ff',
-                          color: '#4338ca',
-                          fontSize: '12px',
-                          fontWeight: 700,
-                          cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '5px',
-                        }}
-                      >
-                        💬 Basculer vers la Boîte de Chat IA ➔
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Paramètres Généraux du Test */}
-                  <div style={{ padding: '16px 24px', borderBottom: '1px solid #e2e8f0', background: '#fafafa' }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr 110px 110px', gap: '12px' }}>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
-                          Titre du Test :
-                        </label>
-                        <input
-                          type="text"
-                          value={studioTitre}
-                          onChange={(e) => setStudioTitre(e.target.value)}
-                          placeholder="Ex: Évaluation Lead Java 21 & React"
-                          style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: 600, boxSizing: 'border-box' }}
-                        />
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
-                          Offre d'emploi :
-                        </label>
-                        <select
-                          value={studioOffre?.id || ''}
-                          onChange={(e) => {
-                            const o = offres.find((x) => x.id === Number(e.target.value));
-                            setStudioOffre(o || null);
-                          }}
-                          style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
-                        >
-                          {offres.map((o) => (
-                            <option key={o.id} value={o.id}>
-                              {o.titre}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
-                          Durée :
-                        </label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <input
-                            type="number"
-                            min="5"
-                            max="180"
-                            value={studioDuree}
-                            onChange={(e) => setStudioDuree(Number(e.target.value))}
-                            style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
-                          />
-                          <span style={{ fontSize: '11px', color: '#64748b' }}>min</span>
-                        </div>
-                      </div>
-                      <div>
-                        <label style={{ display: 'block', fontSize: '11px', fontWeight: 700, color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
-                          Seuil :
-                        </label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-                          <input
-                            type="number"
-                            min="20"
-                            max="100"
-                            value={studioScoreMin}
-                            onChange={(e) => setStudioScoreMin(Number(e.target.value))}
-                            style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
-                          />
-                          <span style={{ fontSize: '11px', color: '#64748b' }}>%</span>
-                        </div>
-                      </div>
-                    </div>
                   </div>
+                </div>
 
-                  {/* Liste des Questions & Vérificateur */}
-                  <div style={{ flex: 1, overflowY: 'auto', padding: '20px 24px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                      <div>
-                        <h5 style={{ margin: 0, fontWeight: 700, color: '#0f172a' }}>
-                          Vérification des Questions QCM ({studioQuestions.length})
-                        </h5>
-                        <span style={{ fontSize: '12px', color: '#64748b' }}>
-                          Vérifiez l'énoncé, cochez la pastille radio verte sur la bonne réponse et modifiez au besoin.
-                        </span>
-                      </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '14px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Description / Consignes (optionnel)
+                    </label>
+                    <input
+                      type="text"
+                      value={studioDescription}
+                      onChange={(e) => setStudioDescription(e.target.value)}
+                      placeholder="Ex: 1 seule bonne réponse par question"
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Durée (min) *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={240}
+                      value={studioDuree}
+                      onChange={(e) => setStudioDuree(Number(e.target.value))}
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                      Score min (%) *
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={studioScoreMin}
+                      onChange={(e) => setStudioScoreMin(Number(e.target.value))}
+                      style={{ width: '100%', padding: '9px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#fff', fontSize: '13px', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Questions Header */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
+                <h5 style={{ margin: 0, fontWeight: 800, color: '#0f172a', fontSize: '15px' }}>
+                  Questions QCM ({studioQuestions.length})
+                </h5>
+                <button
+                  type="button"
+                  onClick={handleAddManualQuestion}
+                  className="theme-btn btn-style-three"
+                  style={{ padding: '7px 14px', fontSize: '13px', fontWeight: 700, border: 'none', cursor: 'pointer' }}
+                >
+                  + Ajouter une question
+                </button>
+              </div>
+
+              {/* Question Cards */}
+              {studioQuestions.map((q, qIdx) => (
+                <div
+                  key={q.id ?? qIdx}
+                  style={{
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '12px',
+                    padding: '16px',
+                    marginBottom: '16px',
+                    background: '#ffffff',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
+                    <span style={{ fontWeight: 800, fontSize: '13px', color: '#1967d2' }}>
+                      Question #{qIdx + 1}
+                    </span>
+                    {studioQuestions.length > 1 && (
                       <button
                         type="button"
-                        onClick={handleAddManualQuestion}
+                        onClick={() => handleDeleteQuestion(qIdx)}
                         style={{
-                          padding: '6px 14px',
+                          background: '#fef2f2',
+                          color: '#dc2626',
+                          border: '1px solid #fecaca',
                           borderRadius: '6px',
-                          border: '1px solid #cbd5e1',
-                          background: '#f8fafc',
-                          color: '#334155',
+                          padding: '4px 10px',
                           fontSize: '12px',
                           fontWeight: 600,
                           cursor: 'pointer',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '6px',
                         }}
                       >
-                        ➕ Ajouter une question manuelle
+                        Supprimer
                       </button>
-                    </div>
-
-                    {studioQuestions.length === 0 ? (
-                      <div style={{ textAlign: 'center', padding: '60px 20px', border: '1px dashed #cbd5e1', borderRadius: '12px', background: '#fafafa' }}>
-                        <p style={{ margin: 0, color: '#64748b', fontSize: '14px' }}>
-                          Aucune question générée pour le moment.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setStudioView('chat')}
-                          className="theme-btn btn-style-one"
-                          style={{ marginTop: '12px', padding: '8px 18px', fontSize: '13px' }}
-                        >
-                          💬 Ouvrir la boîte de chat pour demander à l'IA
-                        </button>
-                      </div>
-                    ) : (
-                      studioQuestions.map((q, qIdx) => (
-                        <div
-                          key={q.id || qIdx}
-                          style={{
-                            border: '1px solid #e2e8f0',
-                            borderRadius: '12px',
-                            padding: '16px',
-                            background: '#ffffff',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.02)',
-                          }}
-                        >
-                          {/* En-tête de la question */}
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-                            <span style={{ fontSize: '13px', fontWeight: 800, color: '#4f46e5', background: '#eef2ff', padding: '3px 10px', borderRadius: '8px' }}>
-                              Question {qIdx + 1}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteQuestion(qIdx)}
-                              title="Supprimer cette question"
-                              style={{
-                                border: 'none',
-                                background: '#fee2e2',
-                                color: '#dc2626',
-                                borderRadius: '6px',
-                                padding: '4px 8px',
-                                fontSize: '12px',
-                                cursor: 'pointer',
-                                fontWeight: 600,
-                              }}
-                            >
-                              🗑️ Supprimer
-                            </button>
-                          </div>
-
-                          {/* Énoncé de la question */}
-                          <textarea
-                            rows={2}
-                            value={q.question}
-                            onChange={(e) => handleUpdateQuestion(qIdx, { question: e.target.value })}
-                            placeholder="Énoncé de la question..."
-                            style={{
-                              width: '100%',
-                              padding: '8px 10px',
-                              borderRadius: '6px',
-                              border: '1px solid #cbd5e1',
-                              fontSize: '13px',
-                              fontWeight: 600,
-                              marginBottom: '12px',
-                              boxSizing: 'border-box',
-                              fontFamily: 'inherit',
-                            }}
-                          />
-
-                          {/* Choix A, B, C, D avec sélection radio de la bonne réponse */}
-                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', marginBottom: '10px' }}>
-                            {(q.options || []).map((opt, optIdx) => {
-                              const isCorrect = q.bonneReponse === optIdx;
-                              const letters = ['A', 'B', 'C', 'D'];
-                              return (
-                                <div
-                                  key={optIdx}
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: '8px',
-                                    padding: '6px 10px',
-                                    borderRadius: '8px',
-                                    border: `1px solid ${isCorrect ? '#86efac' : '#e2e8f0'}`,
-                                    background: isCorrect ? '#f0fdf4' : '#fafafa',
-                                  }}
-                                >
-                                  <input
-                                    type="radio"
-                                    name={`correct-q-${qIdx}`}
-                                    checked={isCorrect}
-                                    onChange={() => handleUpdateQuestion(qIdx, { bonneReponse: optIdx })}
-                                    title="Marquer comme bonne réponse"
-                                    style={{ cursor: 'pointer', accentColor: '#16a34a' }}
-                                  />
-                                  <span style={{ fontWeight: 700, fontSize: '12px', color: isCorrect ? '#166534' : '#64748b' }}>
-                                    {letters[optIdx]}.
-                                  </span>
-                                  <input
-                                    type="text"
-                                    value={opt}
-                                    onChange={(e) => handleUpdateOption(qIdx, optIdx, e.target.value)}
-                                    placeholder={`Option ${letters[optIdx]}`}
-                                    style={{
-                                      flex: 1,
-                                      padding: '6px 8px',
-                                      borderRadius: '4px',
-                                      border: '1px solid #cbd5e1',
-                                      fontSize: '12px',
-                                      background: '#ffffff',
-                                      boxSizing: 'border-box',
-                                    }}
-                                  />
-                                  {isCorrect && (
-                                    <span style={{ fontSize: '11px', fontWeight: 700, color: '#16a34a' }}>
-                                      ✓ Bonne
-                                    </span>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-
-                          {/* Explication didactique */}
-                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span style={{ fontSize: '11px', color: '#64748b', fontWeight: 600, whiteSpace: 'nowrap' }}>
-                              💡 Explication :
-                            </span>
-                            <input
-                              type="text"
-                              value={q.explication || ''}
-                              onChange={(e) => handleUpdateQuestion(qIdx, { explication: e.target.value })}
-                              placeholder="Pourquoi cette réponse est correcte..."
-                              style={{
-                                flex: 1,
-                                padding: '5px 8px',
-                                borderRadius: '4px',
-                                border: '1px dashed #cbd5e1',
-                                fontSize: '12px',
-                                color: '#475569',
-                                background: '#f8fafc',
-                                boxSizing: 'border-box',
-                              }}
-                            />
-                          </div>
-                        </div>
-                      ))
                     )}
                   </div>
+
+                  <input
+                    type="text"
+                    value={q.question}
+                    onChange={(e) => handleUpdateQuestion(qIdx, { question: e.target.value })}
+                    placeholder="Saisissez l’énoncé de la question..."
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      border: '1px solid #cbd5e1',
+                      fontSize: '14px',
+                      fontWeight: 600,
+                      marginBottom: '12px',
+                      boxSizing: 'border-box',
+                    }}
+                  />
+
+                  <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px', fontWeight: 600 }}>
+                    Choix de réponses (cochez la bonne réponse — au moins 2 choix requis) :
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+                    {q.options.map((opt, optIdx) => {
+                      const isCorrect = q.bonneReponse === optIdx;
+                      return (
+                        <div
+                          key={optIdx}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '8px',
+                            padding: '6px 10px',
+                            borderRadius: '8px',
+                            border: isCorrect ? '1.5px solid #16a34a' : '1px solid #e2e8f0',
+                            background: isCorrect ? '#f0fdf4' : '#f8fafc',
+                          }}
+                        >
+                          <input
+                            type="radio"
+                            name={`correct-q-${qIdx}`}
+                            checked={isCorrect}
+                            onChange={() => handleUpdateQuestion(qIdx, { bonneReponse: optIdx })}
+                            title="Définir comme bonne réponse"
+                            style={{ cursor: 'pointer', width: '16px', height: '16px' }}
+                          />
+                          <input
+                            type="text"
+                            value={opt}
+                            onChange={(e) => handleUpdateOption(qIdx, optIdx, e.target.value)}
+                            placeholder={`Choix ${String.fromCharCode(65 + optIdx)}${optIdx < 2 ? ' *' : ' (optionnel)'}`}
+                            style={{
+                              flex: 1,
+                              border: 'none',
+                              background: 'transparent',
+                              fontSize: '13px',
+                              outline: 'none',
+                            }}
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <input
+                    type="text"
+                    value={q.explication || ''}
+                    onChange={(e) => handleUpdateQuestion(qIdx, { explication: e.target.value })}
+                    placeholder="Explication de la bonne réponse (optionnel, affichée lors de la correction)"
+                    style={{
+                      width: '100%',
+                      padding: '8px 12px',
+                      borderRadius: '8px',
+                      border: '1px dashed #cbd5e1',
+                      fontSize: '12px',
+                      color: '#475569',
+                      boxSizing: 'border-box',
+                    }}
+                  />
                 </div>
-              )}
+              ))}
             </div>
 
-            {/* BARRE D'ACTIONS GLOBALE (PIED DE PAGE) TOUJOURS ACCESSIBLE AVEC BOUTON PUBLIER */}
+            {/* Footer */}
             <div
               style={{
                 padding: '14px 24px',
@@ -3678,39 +2557,19 @@ export const CompanyDashboard: React.FC = () => {
                 justifyContent: 'space-between',
                 alignItems: 'center',
                 flexWrap: 'wrap',
-                gap: '12px',
+                gap: '10px',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '14px', fontSize: '13px', color: '#475569' }}>
-                <div>
-                  Test : <strong>{studioQuestions.length} questions validées</strong>
-                </div>
-                <span>•</span>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  <button
-                    type="button"
-                    onClick={() => setStudioView(studioView === 'chat' ? 'test' : 'chat')}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: '#4f46e5',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                      padding: 0,
-                      textDecoration: 'underline',
-                    }}
-                  >
-                    {studioView === 'chat' ? '👉 Aller à la Boîte de Test' : '👈 Revenir à la Boîte de Chat'}
-                  </button>
-                </div>
-              </div>
+              <span style={{ fontSize: '13px', color: '#475569' }}>
+                Total : <strong>{studioQuestions.length} question(s)</strong>
+              </span>
 
-              <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={() => setStudioOpen(false)}
                   style={{
-                    padding: '9px 18px',
+                    padding: '9px 16px',
                     borderRadius: '8px',
                     border: '1px solid #cbd5e1',
                     background: '#ffffff',
@@ -3720,7 +2579,7 @@ export const CompanyDashboard: React.FC = () => {
                     fontSize: '13px',
                   }}
                 >
-                  Fermer
+                  Annuler
                 </button>
 
                 <button
@@ -3728,7 +2587,7 @@ export const CompanyDashboard: React.FC = () => {
                   disabled={savingStudioTest || studioQuestions.length === 0}
                   onClick={() => handleSaveStudioTest(false)}
                   style={{
-                    padding: '9px 18px',
+                    padding: '9px 16px',
                     borderRadius: '8px',
                     border: '1px solid #cbd5e1',
                     background: '#f1f5f9',
@@ -3737,7 +2596,6 @@ export const CompanyDashboard: React.FC = () => {
                     cursor: savingStudioTest || studioQuestions.length === 0 ? 'not-allowed' : 'pointer',
                     fontSize: '13px',
                   }}
-                  title="Enregistrer les modifications en brouillon sans publier aux candidats"
                 >
                   💾 Enregistrer Brouillon
                 </button>
@@ -3747,29 +2605,23 @@ export const CompanyDashboard: React.FC = () => {
                   disabled={savingStudioTest || studioQuestions.length === 0}
                   onClick={() => handleSaveStudioTest(true)}
                   style={{
-                    padding: '9px 24px',
+                    padding: '9px 22px',
                     borderRadius: '8px',
                     border: 'none',
                     background: 'linear-gradient(135deg, #10b981, #059669)',
                     color: '#ffffff',
                     fontWeight: 800,
                     cursor: savingStudioTest || studioQuestions.length === 0 ? 'not-allowed' : 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    fontSize: '14px',
-                    boxShadow: '0 4px 14px rgba(16, 185, 129, 0.4)',
+                    fontSize: '13px',
                   }}
-                  title="Valider définitivement et rendre le test accessible aux candidats"
                 >
-                  {savingStudioTest ? 'Publication en cours...' : '🚀 Valider & Publier le Test'}
+                  {savingStudioTest ? 'Enregistrement...' : '🚀 Publier le Test'}
                 </button>
               </div>
             </div>
           </div>
         </div>
       )}
-
       {/* ========================================================================= */}
       {/* MODAL : DÉTAILS DES RÉPONSES DU CANDIDAT AU TEST */}
       {/* ========================================================================= */}
