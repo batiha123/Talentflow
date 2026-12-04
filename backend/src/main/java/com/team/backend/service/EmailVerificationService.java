@@ -39,7 +39,14 @@ public class EmailVerificationService {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final HttpClient httpClient = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(15))
+        .followRedirects(HttpClient.Redirect.NORMAL)
         .build();
+
+    @Value("${talentflow.mail.webhook-url:}")
+    private String mailWebhookUrl;
+
+    @Value("${talentflow.mail.webhook-secret:}")
+    private String mailWebhookSecret;
 
     @Value("${talentflow.mail.brevo-api-key:}")
     private String brevoApiKey;
@@ -194,6 +201,10 @@ public class EmailVerificationService {
             "<p style=\"color:#64748b;font-size:13px;\">Ce code est valable pendant <strong>10 minutes</strong>. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.</p>" +
             "</div>";
 
+        if (mailWebhookUrl != null && !mailWebhookUrl.isBlank()) {
+            sendViaWebhook(toEmail, subject, htmlContent, code);
+            return;
+        }
         if (brevoApiKey != null && !brevoApiKey.isBlank()) {
             sendViaBrevo(toEmail, subject, htmlContent);
             return;
@@ -205,8 +216,43 @@ public class EmailVerificationService {
 
         throw new ApiException(
             HttpStatus.SERVICE_UNAVAILABLE,
-            "Service d'envoi d'e-mails non configuré sur le serveur. Veuillez définir BREVO_API_KEY (ou RESEND_API_KEY) et MAIL_FROM dans les variables d'environnement Render."
+            "Service d'envoi d'e-mails non configuré sur le serveur. Veuillez définir MAIL_WEBHOOK_URL, BREVO_API_KEY ou RESEND_API_KEY dans les variables d'environnement Render."
         );
+    }
+
+    private void sendViaWebhook(String toEmail, String subject, String htmlContent, String code) {
+        try {
+            Map<String, Object> body = Map.of(
+                "secret", mailWebhookSecret != null ? mailWebhookSecret.trim() : "",
+                "to", toEmail,
+                "subject", subject,
+                "html", htmlContent,
+                "text", "Votre code de vérification TalentFlow est : " + code + " (valable 10 minutes)."
+            );
+            String json = objectMapper.writeValueAsString(body);
+            HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(mailWebhookUrl.trim()))
+                .timeout(Duration.ofSeconds(25))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
+
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            String respBody = response.body() != null ? response.body() : "";
+            String compactBody = respBody.replaceAll("\\s+", "");
+            if (response.statusCode() < 200 || response.statusCode() >= 300 || !compactBody.contains("\"ok\":true")) {
+                log.error("Mail webhook failed ({}): {}", response.statusCode(), respBody);
+                throw new ApiException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Impossible d'envoyer l'e-mail de vérification pour le moment. Vérifiez l'adresse saisie ou réessayez."
+                );
+            }
+        } catch (ApiException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("Mail webhook error", e);
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "Erreur lors de l'envoi de l'e-mail de vérification.");
+        }
     }
 
     private void sendViaBrevo(String toEmail, String subject, String htmlContent) {
