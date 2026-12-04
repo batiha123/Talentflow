@@ -293,4 +293,69 @@ class BackendApplicationTests {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.content").isArray());
     }
+
+    @Test
+    void shouldCreateStandaloneTestAndAttachToOffer() throws Exception {
+        // 1. Create a standalone published QCM test (offreId = null)
+        Map<String, Object> testPayload = Map.of(
+            "titre", "QCM Java Reusable",
+            "description", "Test technique réutilisable",
+            "dureeMinutes", 20,
+            "scoreMinimum", 60,
+            "publie", true,
+            "statut", "PUBLIE",
+            "questions", java.util.List.of(
+                Map.of(
+                    "id", 1,
+                    "question", "Quel mot-clé empêche l'héritage d'une classe Java ?",
+                    "options", java.util.List.of("final", "static"),
+                    "bonneReponse", 0,
+                    "explication", "final empêche l'extension"
+                )
+            )
+        );
+        String testResp = mockMvc.perform(post("/api/evaluations-tests/tests")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(testPayload)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.titre").value("QCM Java Reusable"))
+            .andExpect(jsonPath("$.publie").value(true))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+
+        Long createdTestId = objectMapper.readTree(testResp).get("id").asLong();
+
+        // 2. Create a new Offer referencing that reusable QCM test
+        OffreDTO.SaveRequest offerWithTest = new OffreDTO.SaveRequest(
+            "Java Backend QA Offer",
+            "Description détaillée pour tester le QCM attaché.",
+            null,
+            null,
+            "Tunis",
+            "Hybride",
+            "Ingénierie & Tech",
+            "CDI",
+            "Confirmé",
+            "Java, Spring Boot",
+            new BigDecimal("40000"),
+            new BigDecimal("50000"),
+            LocalDate.now().plusDays(30),
+            null,
+            createdTestId
+        );
+        mockMvc.perform(post("/api/offres")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(offerWithTest)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.testTechniqueId").value(createdTestId))
+            .andExpect(jsonPath("$.testTechniqueTitre").value("QCM Java Reusable"));
+
+        // 3. Attempting to delete a test currently attached to an offer -> 409 CONFLICT
+        mockMvc.perform(delete("/api/evaluations-tests/tests/" + createdTestId)
+                .header("Authorization", ENTREPRISE_TOKEN))
+            .andExpect(status().isConflict());
+    }
 }
