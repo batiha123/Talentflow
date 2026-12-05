@@ -575,7 +575,7 @@ export const JobDetailPage: React.FC = () => {
       const result = await uploadDocumentOrLogo(file, 'cv');
       setCustomCvUrl(result.url);
       await refreshProfile();
-      toast.success(`CV "${result.fileName}" téléchargé avec succès dans Firebase Storage !`);
+      toast.success(`CV "${result.fileName}" téléchargé avec succès !`);
     } catch (err: any) {
       toast.error(err.message || 'Erreur lors du téléchargement du CV.');
     } finally {
@@ -586,12 +586,17 @@ export const JobDetailPage: React.FC = () => {
   const handleApplySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!offre) return;
+    const effectiveCv = customCvUrl || candidat?.cvUrl || '';
+    if (!effectiveCv) {
+      toast.warning('Un CV PDF est obligatoire pour postuler. Veuillez joindre votre CV ci-dessous.');
+      return;
+    }
     setSubmitting(true);
     try {
       await api.post('/api/candidatures', {
         offreId: offre.id,
         lettreMotivation,
-        cvUrlSpecifique: customCvUrl || candidat?.cvUrl || null,
+        cvUrlSpecifique: effectiveCv,
       });
       setAlreadyApplied(true);
       setOffre((prev) => (prev ? { ...prev, nombreCandidatures: (prev.nombreCandidatures || 0) + 1 } : prev));
@@ -664,10 +669,10 @@ export const JobDetailPage: React.FC = () => {
     )
   );
 
-  const matchPercentage =
-    skills.length > 0 && candidateSkillsLower.length > 0
-      ? Math.min(98, Math.max(45, Math.round((matchedSkills.length / skills.length) * 100)))
-      : null;
+  const isOfferExpired = Boolean(
+    offre.dateExpiration && new Date(offre.dateExpiration + 'T23:59:59') < new Date()
+  );
+  const isOfferClosed = offre.statut !== 'ACTIVE' || isOfferExpired;
 
   return (
     <section className="job-detail-section">
@@ -737,6 +742,21 @@ export const JobDetailPage: React.FC = () => {
                       Suivre sur mon espace
                     </Link>
                   </div>
+                ) : isOfferClosed ? (
+                  <button
+                    className="theme-btn btn-style-three"
+                    disabled
+                    style={{
+                      background: '#f1f5f9',
+                      color: '#64748b',
+                      borderColor: '#cbd5e1',
+                      cursor: 'not-allowed',
+                      fontWeight: 700,
+                    }}
+                  >
+                    <i className="la la-lock" style={{ marginRight: '6px' }}></i>
+                    {isOfferExpired ? 'Offre expirée' : `Offre ${offre.statut === 'FERMEE' ? 'clôturée' : 'indisponible'}`}
+                  </button>
                 ) : (
                   <button
                     onClick={() => {

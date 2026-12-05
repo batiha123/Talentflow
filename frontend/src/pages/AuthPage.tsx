@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import Swal from 'sweetalert2';
 import {
   professionalToast as toast,
   showProfessionalErrorModal,
@@ -50,8 +51,105 @@ export const AuthPage: React.FC = () => {
   const [sendingCode, setSendingCode] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  const { loginWithEmail, registerUser, sendVerificationCode, verifyEmailCode } = useAuth();
+  const { loginWithEmail, registerUser, sendVerificationCode, verifyEmailCode, sendResetPassword } = useAuth();
   const navigate = useNavigate();
+
+  const handleForgotPassword = async () => {
+    const { value: resetEmail, isConfirmed } = await Swal.fire({
+      title: 'Mot de passe oublié ?',
+      text: 'Saisissez votre adresse e-mail pour recevoir un code de réinitialisation à 6 chiffres.',
+      input: 'email',
+      inputValue: email.trim(),
+      inputPlaceholder: 'exemple@domaine.fr',
+      showCancelButton: true,
+      confirmButtonText: 'Envoyer le code',
+      cancelButtonText: 'Annuler',
+      confirmButtonColor: '#1967d2',
+      inputValidator: (value) => {
+        if (!value || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
+          return 'Veuillez saisir une adresse e-mail valide.';
+        }
+        return null;
+      },
+    });
+    if (!isConfirmed || !resetEmail) return;
+
+    const cleanEmail = String(resetEmail).trim().toLowerCase();
+    try {
+      await sendResetPassword(cleanEmail);
+    } catch (err: any) {
+      await showProfessionalErrorModal(
+        'Envoi impossible',
+        err,
+        'Impossible d’envoyer le code de réinitialisation.'
+      );
+      return;
+    }
+
+    const { value: formVal, isConfirmed: confirmedReset } = await Swal.fire({
+      title: 'Nouveau mot de passe',
+      html: `
+        <div style="text-align:left;display:flex;flex-direction:column;gap:10px;">
+          <p style="margin:0;font-size:13px;color:#64748b;">Un code à 6 chiffres a été envoyé à <strong>${cleanEmail}</strong>.</p>
+          <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Code reçu par e-mail (6 chiffres) *</label>
+            <input id="swal-reset-code" type="text" maxlength="6" class="swal2-input" style="margin:0;width:100%;text-align:center;letter-spacing:6px;font-weight:700;" placeholder="000000" />
+          </div>
+          <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Nouveau mot de passe (min. 6 caractères) *</label>
+            <input id="swal-reset-pass" type="password" class="swal2-input" style="margin:0;width:100%;" placeholder="Nouveau mot de passe" />
+          </div>
+          <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Confirmer le mot de passe *</label>
+            <input id="swal-reset-pass2" type="password" class="swal2-input" style="margin:0;width:100%;" placeholder="Confirmez le mot de passe" />
+          </div>
+        </div>
+      `,
+      showCancelButton: true,
+      confirmButtonText: 'Réinitialiser',
+      cancelButtonText: 'Annuler',
+      confirmButtonColor: '#1967d2',
+      preConfirm: () => {
+        const code = (document.getElementById('swal-reset-code') as HTMLInputElement | null)?.value?.trim() || '';
+        const p1 = (document.getElementById('swal-reset-pass') as HTMLInputElement | null)?.value || '';
+        const p2 = (document.getElementById('swal-reset-pass2') as HTMLInputElement | null)?.value || '';
+        if (!/^\d{6}$/.test(code)) {
+          Swal.showValidationMessage('Le code doit contenir exactement 6 chiffres.');
+          return false;
+        }
+        if (p1.length < 6) {
+          Swal.showValidationMessage('Le mot de passe doit contenir au moins 6 caractères.');
+          return false;
+        }
+        if (p1 !== p2) {
+          Swal.showValidationMessage('Les mots de passe ne correspondent pas.');
+          return false;
+        }
+        return { code, newPassword: p1 };
+      },
+    });
+    if (!confirmedReset || !formVal) return;
+
+    try {
+      await api.post(
+        '/api/auth/reset-password',
+        { email: cleanEmail, code: formVal.code, newPassword: formVal.newPassword },
+        { requireLiveResponse: true }
+      );
+      setEmail(cleanEmail);
+      setPassword('');
+      await showProfessionalSuccessModal(
+        'Mot de passe réinitialisé !',
+        'Votre nouveau mot de passe a été enregistré. Vous pouvez maintenant vous connecter.'
+      );
+    } catch (err: any) {
+      await showProfessionalErrorModal(
+        'Réinitialisation échouée',
+        err,
+        'Code incorrect ou expiré.'
+      );
+    }
+  };
 
   useEffect(() => {
     if (resendCooldown <= 0) return;
@@ -593,7 +691,26 @@ export const AuthPage: React.FC = () => {
                   </div>
 
                   <div className="form-group">
-                    <label>Mot de passe *</label>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                      <label style={{ margin: 0 }}>Mot de passe *</label>
+                      {mode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={handleForgotPassword}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: '#1967d2',
+                            fontSize: '12px',
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            padding: 0,
+                          }}
+                        >
+                          Mot de passe oublié ?
+                        </button>
+                      )}
+                    </div>
                     <input
                       type="password"
                       required

@@ -15,6 +15,7 @@ import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.OffreRepository;
 import com.team.backend.repository.UtilisateurRepository;
 import com.team.backend.security.AuthenticatedUser;
+import com.team.backend.security.JwtTokenService;
 import com.team.backend.security.SecurityUtils;
 import com.team.backend.service.EmailVerificationService;
 import jakarta.validation.Valid;
@@ -42,6 +43,7 @@ public class UtilisateurController {
     private final DtoMapper mapper;
     private final EmailVerificationService emailVerificationService;
     private final PasswordEncoder passwordEncoder;
+    private final JwtTokenService jwtTokenService;
 
     public UtilisateurController(
         UtilisateurRepository utilisateurRepository,
@@ -51,7 +53,8 @@ public class UtilisateurController {
         SecurityUtils securityUtils,
         DtoMapper mapper,
         EmailVerificationService emailVerificationService,
-        PasswordEncoder passwordEncoder
+        PasswordEncoder passwordEncoder,
+        JwtTokenService jwtTokenService
     ) {
         this.utilisateurRepository = utilisateurRepository;
         this.candidatRepository = candidatRepository;
@@ -61,6 +64,7 @@ public class UtilisateurController {
         this.mapper = mapper;
         this.emailVerificationService = emailVerificationService;
         this.passwordEncoder = passwordEncoder;
+        this.jwtTokenService = jwtTokenService;
     }
 
     @GetMapping("/me")
@@ -161,7 +165,7 @@ public class UtilisateurController {
         }
 
         Map<String, Object> response = buildUserResponse(u);
-        response.put("token", "dev-token:" + u.getFirebaseUid() + ":" + u.getEmail() + ":" + u.getNom());
+        response.put("token", jwtTokenService.generateToken(u));
         return response;
     }
 
@@ -183,15 +187,10 @@ public class UtilisateurController {
         u.setNom(cleanNom);
 
         if (req.email() != null && !req.email().isBlank() && !req.email().trim().equalsIgnoreCase(u.getEmail())) {
-            String newEmail = req.email().trim().toLowerCase();
-            if (!EMAIL_PATTERN.matcher(newEmail).matches()) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'adresse e-mail invalide.");
-            }
-            Optional<Utilisateur> other = utilisateurRepository.findByEmail(newEmail);
-            if (other.isPresent() && !other.get().getId().equals(u.getId())) {
-                throw new ApiException(HttpStatus.CONFLICT, "Cette adresse e-mail est déjà utilisée par un autre compte.");
-            }
-            u.setEmail(newEmail);
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "La modification directe de l'adresse e-mail n'est pas autorisée sans vérification."
+            );
         }
         if (req.telephone() != null) {
             u.setTelephone(req.telephone().trim());

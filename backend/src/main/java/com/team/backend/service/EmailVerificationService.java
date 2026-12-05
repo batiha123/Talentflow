@@ -99,6 +99,48 @@ public class EmailVerificationService {
     }
 
     @Transactional
+    public void sendPasswordResetCode(String rawEmail) {
+        String email = normalizeAndValidateEmail(rawEmail);
+        var userOpt = utilisateurRepository.findByEmail(email);
+        if (userOpt.isEmpty()) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "Aucun compte trouvé avec cette adresse e-mail.");
+        }
+        if (!userOpt.get().isActif()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Ce compte a été désactivé par un administrateur.");
+        }
+
+        Optional<EmailVerificationCode> latest = codeRepository.findTopByEmailOrderByCreatedAtDesc(email);
+        if (latest.isPresent() && latest.get().getCreatedAt().plusSeconds(RESEND_COOLDOWN_SECONDS).isAfter(LocalDateTime.now())) {
+            throw new ApiException(
+                HttpStatus.TOO_MANY_REQUESTS,
+                "Un code vient déjà d'être envoyé. Veuillez patienter 30 secondes avant de redemander un code."
+            );
+        }
+
+        String code = String.format("%06d", secureRandom.nextInt(1_000_000));
+        LocalDateTime expiresAt = LocalDateTime.now().plusMinutes(CODE_EXPIRY_MINUTES);
+
+        String subject = "TalentFlow — Réinitialisation de votre mot de passe";
+        String html = "<div style=\"font-family:Arial,sans-serif;max-width:520px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
+            + "<h2 style=\"color:#1967d2;margin-top:0;\">Réinitialisation du mot de passe</h2>"
+            + "<p>Vous avez demandé à réinitialiser le mot de passe de votre compte TalentFlow.</p>"
+            + "<p>Voici votre code de sécurité à 6 chiffres (valable 10 minutes) :</p>"
+            + "<div style=\"font-size:32px;font-weight:800;letter-spacing:8px;text-align:center;background:#f1f5f9;padding:16px;border-radius:10px;color:#0f172a;margin:18px 0;\">" + code + "</div>"
+            + "<p style=\"color:#64748b;font-size:13px;\">Si vous n'êtes pas à l'origine de cette demande, ignorez simplement cet e-mail.</p>"
+            + "</div>";
+        deliverEmail(email, subject, html, code);
+
+        codeRepository.deleteByEmail(email);
+        codeRepository.save(new EmailVerificationCode(email, code, expiresAt));
+    }
+
+    @Transactional
+    public void verifyAndConsumeResetCode(String rawEmail, String rawCode) {
+        verifyCode(rawEmail, rawCode);
+        codeRepository.deleteByEmail(normalizeAndValidateEmail(rawEmail));
+    }
+
+    @Transactional
     public void verifyCode(String rawEmail, String rawCode) {
         String email = normalizeAndValidateEmail(rawEmail);
         String code = rawCode != null ? rawCode.trim() : "";
@@ -201,6 +243,10 @@ public class EmailVerificationService {
             "<p style=\"color:#64748b;font-size:13px;\">Ce code est valable pendant <strong>10 minutes</strong>. Si vous n'êtes pas à l'origine de cette demande, ignorez cet e-mail.</p>" +
             "</div>";
 
+        deliverEmail(toEmail, subject, htmlContent, code);
+    }
+
+    protected void deliverEmail(String toEmail, String subject, String htmlContent, String code) {
         if (mailWebhookUrl != null && !mailWebhookUrl.isBlank()) {
             sendViaWebhook(toEmail, subject, htmlContent, code);
             return;

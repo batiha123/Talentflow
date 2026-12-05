@@ -96,8 +96,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             // User may be in the middle of registration sync
           }
         } else {
-          const currentDev = getStoredAuthToken();
-          if (currentDev && currentDev.startsWith('dev-token:')) {
+          const currentToken = getStoredAuthToken();
+          if (currentToken) {
             try {
               await fetchBackendUser();
             } catch {
@@ -248,9 +248,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const sendResetPassword = async (email: string) => {
-    if (isFirebaseConfigured && auth) {
-      await sendPasswordResetEmail(auth, email);
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) {
+      throw new Error('Veuillez saisir votre adresse e-mail.');
     }
+    if (isFirebaseConfigured && auth) {
+      await sendPasswordResetEmail(auth, normalized);
+      return;
+    }
+    await api.post('/api/auth/forgot-password', { email: normalized }, { requireLiveResponse: true });
   };
 
   const refreshProfile = async () => {

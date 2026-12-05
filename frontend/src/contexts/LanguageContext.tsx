@@ -174,25 +174,11 @@ export const DICTIONARY_FR_TO_AR: Record<string, string> = {
   "Ressources & Données": "المصادر والبيانات",
   "Parcourir les offres": "تصفح عروض العمل",
   "Découvrir les entreprises": "استكشاف الشركات",
-  "Documentation API (Swagger)": "توثيق واجهة البرمجة (API)",
-  "Explorateur Base de Données": "مركز البيانات والمزامنة السحابية",
-  "Console Firebase": "خدمات التخزين السحابي",
   "Protection des CV (RGPD)": "حماية البيانات وسرية السير الذاتية",
   "Appelez-nous": "اتصل بنا",
   "Tous droits réservés.": "جميع الحقوق محفوظة.",
-  "© 2026 Superio France. Tous droits réservés.": "© 2026 جوب فلو (JobFlow). جميع الحقوق محفوظة.",
-  "© 2026 JobFlow. Tous droits réservés.": "© 2026 جوب فلو (JobFlow). جميع الحقوق محفوظة.",
-
-  // Données Utilisateurs & Noms
-  "Bonjour, Mohamed Gomri !": "مرحباً، محمد القمري !",
-  "Bonjour, Mohamed Gomri": "مرحباً، محمد القمري",
-  "Mohamed Gomri": "محمد القمري",
-  "Marie Dubois": "ماري ديبوا",
-  "Sophie Mercier": "صوفي ميرسييه",
-  "Alexandre Moreau": "ألكسندر مورو",
-  "Yasmine Benali": "ياسمين بن علي",
-  "Karim Mansouri": "كريم منصوري",
-  "Nadia Belkacem": "نادية بلقاسم",
+  "© 2026 Superio France. Tous droits réservés.": "© 2026 تالنت فلو (TalentFlow). جميع الحقوق محفوظة.",
+  "© 2026 JobFlow. Tous droits réservés.": "© 2026 تالنت فلو (TalentFlow). جميع الحقوق محفوظة.",
 
   // Métiers & Compétences
   "Ingénierie & Tech": "الهندسة وتكنولوجيا المعلومات",

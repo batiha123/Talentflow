@@ -229,6 +229,39 @@ public class TestEtEvaluationService {
 
         verifierProprietaireTest(t);
 
+        boolean hasAttempts = passageRepository.countByTestId(t.getId()) > 0;
+        boolean attachedToOffer = offreRepository.existsByTestTechniqueId(t.getId());
+
+        Boolean targetPublie = null;
+        if (req.publie() != null) {
+            targetPublie = req.publie();
+        }
+        if (req.statut() != null && !req.statut().isBlank()) {
+            targetPublie = "PUBLIE".equalsIgnoreCase(req.statut().trim());
+        }
+
+        if (Boolean.FALSE.equals(targetPublie)) {
+            if (hasAttempts) {
+                throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Impossible de dépublier ce test car des candidats l'ont déjà passé."
+                );
+            }
+            if (attachedToOffer) {
+                throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Impossible de passer ce test en brouillon car il est associé à une ou plusieurs offres d'emploi."
+                );
+            }
+        }
+
+        if (hasAttempts && req.questions() != null && !req.questions().isEmpty()) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Impossible de modifier les questions de ce test car des candidats l'ont déjà passé. Créez un nouveau test si nécessaire."
+            );
+        }
+
         if (req.titre() != null && !req.titre().isBlank()) t.setTitre(req.titre().trim());
         if (req.description() != null) t.setDescription(req.description().trim());
         if (req.dureeMinutes() != null) {
@@ -243,14 +276,9 @@ public class TestEtEvaluationService {
             }
             t.setScoreMinimum(req.scoreMinimum());
         }
-        if (req.publie() != null) {
-            t.setPublie(req.publie());
-            t.setStatut(req.publie() ? "PUBLIE" : "BROUILLON");
-        }
-        if (req.statut() != null && !req.statut().isBlank()) {
-            boolean pub = "PUBLIE".equalsIgnoreCase(req.statut().trim());
-            t.setStatut(pub ? "PUBLIE" : "BROUILLON");
-            t.setPublie(pub);
+        if (targetPublie != null) {
+            t.setPublie(targetPublie);
+            t.setStatut(targetPublie ? "PUBLIE" : "BROUILLON");
         }
 
         if (req.questions() != null && !req.questions().isEmpty()) {

@@ -97,6 +97,7 @@ export const CompanyDashboard: React.FC = () => {
     competencesRequises: '',
     salaire: '',
     salaireMax: '',
+    dateExpiration: '',
     statut: 'ACTIVE',
     hasTest: false,
     testTechniqueId: '',
@@ -391,6 +392,7 @@ export const CompanyDashboard: React.FC = () => {
       competencesRequises: '',
       salaire: '',
       salaireMax: '',
+      dateExpiration: '',
       statut: 'ACTIVE',
       hasTest: false,
       testTechniqueId: '',
@@ -413,6 +415,7 @@ export const CompanyDashboard: React.FC = () => {
       competencesRequises: o.competencesRequises || '',
       salaire: o.salaire ? String(o.salaire) : '',
       salaireMax: o.salaireMax ? String(o.salaireMax) : '',
+      dateExpiration: o.dateExpiration ? String(o.dateExpiration).slice(0, 10) : '',
       statut: o.statut,
       hasTest: !!o.testTechniqueId,
       testTechniqueId: o.testTechniqueId ? String(o.testTechniqueId) : '',
@@ -468,12 +471,13 @@ export const CompanyDashboard: React.FC = () => {
         return;
       }
 
-      const { hasTest, testTechniqueId, ...restOffer } = offerForm;
+      const { hasTest, testTechniqueId, dateExpiration, ...restOffer } = offerForm;
       const payload = {
         ...restOffer,
         titre: offerForm.titre.trim(),
         salaire: salMin,
         salaireMax: salMax,
+        dateExpiration: dateExpiration ? dateExpiration : null,
         testTechniqueId: hasTest && testTechniqueId ? Number(testTechniqueId) : null,
       };
       if (editingOffer) {
@@ -634,40 +638,71 @@ export const CompanyDashboard: React.FC = () => {
     }
   };
 
-  // Modifier le lien ou lieu d'un entretien et notifier le candidat par e-mail
+  // Reprogrammer ou modifier le lien/lieu d'un entretien et notifier le candidat par e-mail
   const handleEditInterviewMeetingLink = async (ent: Entretien) => {
     const mode = getInterviewMode(ent.typeEntretien);
-    const { value: nouveauLien, isConfirmed } = await Swal.fire({
-      title: mode === 'video' ? 'Lien de visioconférence' : mode === 'onsite' ? 'Adresse de l’entretien' : 'Numéro de téléphone',
-      text: `Mettre à jour les informations de réunion pour ${ent.candidatNom} :`,
-      input: mode === 'video' ? 'url' : 'text',
-      inputValue: ent.lienOuLieu || '',
-      inputPlaceholder:
-        mode === 'video'
-          ? 'https://meet.google.com/... ou https://zoom.us/...'
-          : mode === 'onsite'
-          ? 'Adresse complète du bureau'
-          : '+216 ...',
+    const currentDateVal = ent.dateEntretien ? String(ent.dateEntretien).slice(0, 16) : '';
+    const minDateVal = new Date(Date.now() + 5 * 60000).toISOString().slice(0, 16);
+    const linkLabel =
+      mode === 'video' ? 'Lien de visioconférence' : mode === 'onsite' ? 'Adresse du rendez-vous' : 'Numéro de téléphone';
+    const linkPlaceholder =
+      mode === 'video'
+        ? 'https://meet.ffmuc.net/... ou https://meet.google.com/...'
+        : mode === 'onsite'
+        ? 'Adresse complète du bureau'
+        : '+216 ...';
+
+    const { value: formValues, isConfirmed } = await Swal.fire({
+      title: 'Modifier / Reprogrammer l’entretien',
+      html: `
+        <div style="text-align:left;display:flex;flex-direction:column;gap:12px;">
+          <p style="margin:0;font-size:13px;color:#64748b;">Candidat : <strong>${ent.candidatNom}</strong></p>
+          <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;color:#334155;">Date & heure de l'entretien *</label>
+            <input id="swal-ent-date" type="datetime-local" class="swal2-input" style="margin:0;width:100%;" value="${currentDateVal}" min="${minDateVal}" />
+          </div>
+          <div>
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;color:#334155;">${linkLabel} *</label>
+            <input id="swal-ent-link" type="${mode === 'video' ? 'url' : 'text'}" class="swal2-input" style="margin:0;width:100%;" value="${(ent.lienOuLieu || '').replace(/"/g, '&quot;')}" placeholder="${linkPlaceholder}" />
+          </div>
+        </div>
+      `,
       showCancelButton: true,
       confirmButtonText: 'Enregistrer & Notifier',
       cancelButtonText: 'Annuler',
       confirmButtonColor: '#1967d2',
-      inputValidator: (value) => {
-        if (!value || !value.trim()) {
-          return 'Ce champ est obligatoire.';
+      preConfirm: () => {
+        const dateEl = document.getElementById('swal-ent-date') as HTMLInputElement | null;
+        const linkEl = document.getElementById('swal-ent-link') as HTMLInputElement | null;
+        const dateVal = dateEl?.value?.trim() || '';
+        const linkVal = linkEl?.value?.trim() || '';
+        if (!dateVal) {
+          Swal.showValidationMessage('Veuillez choisir une date et une heure.');
+          return false;
         }
-        return null;
+        if (new Date(dateVal) <= new Date()) {
+          Swal.showValidationMessage('La nouvelle date doit être dans le futur.');
+          return false;
+        }
+        if (!linkVal) {
+          Swal.showValidationMessage(`Le champ « ${linkLabel} » est obligatoire.`);
+          return false;
+        }
+        return { dateEntretien: dateVal, lienOuLieu: linkVal };
       },
     });
 
-    if (!isConfirmed || !nouveauLien) return;
+    if (!isConfirmed || !formValues) return;
 
     try {
-      await api.patch(`/api/entretiens/${ent.id}`, { lienOuLieu: nouveauLien.trim() });
-      toast.success('Informations de l’entretien mises à jour ! Le candidat a été notifié.');
+      await api.patch(`/api/entretiens/${ent.id}`, {
+        dateEntretien: formValues.dateEntretien,
+        lienOuLieu: formValues.lienOuLieu,
+      });
+      toast.success('Entretien mis à jour ! Le candidat a été notifié par e-mail.');
       await loadCompanyData();
     } catch (err: any) {
-      toast.error(err?.message || 'Erreur lors de la mise à jour.');
+      toast.error(err?.response?.data?.message || err?.message || 'Erreur lors de la mise à jour.');
     }
   };
 
@@ -713,6 +748,9 @@ export const CompanyDashboard: React.FC = () => {
     }
   };
 
+  const activeCandidatures = candidatures.filter((c) => c.statut !== 'RETIREE');
+  const activeEntretiens = entretiens.filter((e) => e.statut !== 'ANNULE');
+
   const tabs = [
     {
       id: 'overview',
@@ -734,7 +772,7 @@ export const CompanyDashboard: React.FC = () => {
       id: 'applicants',
       label: lang === 'ar' ? 'الترشيحات' : 'Candidatures reçues',
       laIcon: 'la la-file-invoice',
-      badge: candidatures.filter((c) => c.statut !== 'RETIREE').length,
+      badge: activeCandidatures.length,
     },
     {
       id: 'tests',
@@ -746,7 +784,7 @@ export const CompanyDashboard: React.FC = () => {
       id: 'interviews',
       label: lang === 'ar' ? 'مواعيد المقابلات' : 'Entretiens planifiés',
       laIcon: 'la la-calendar-check',
-      badge: entretiens.length,
+      badge: entretiens.filter((e) => e.statut === 'PLANIFIE').length,
     },
   ];
 
@@ -813,13 +851,13 @@ export const CompanyDashboard: React.FC = () => {
             />
             <KpiCard
               label={lang === 'ar' ? 'طلبات التوظيف الواردة' : 'Candidatures reçues'}
-              value={candidatures.length}
+              value={activeCandidatures.length}
               laIcon="la la-file-invoice"
               accent="red"
             />
             <KpiCard
               label={lang === 'ar' ? 'قيد المراجعة' : "En attente d'examen"}
-              value={candidatures.filter((c) => c.statut === 'EN_ATTENTE').length}
+              value={activeCandidatures.filter((c) => c.statut === 'EN_ATTENTE' || c.statut === 'EN_COURS_EXAMEN').length}
               laIcon="la la-clock"
               accent="yellow"
             />
@@ -846,9 +884,9 @@ export const CompanyDashboard: React.FC = () => {
                   ) : (
                     <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-around', height: '220px', gap: '15px', paddingTop: '10px' }}>
                       {offres.slice(0, 6).map((o, idx: number) => {
-                        const count = o.nombreCandidatures || candidatures.filter((c) => c.offreId === o.id).length;
-                        const maxVal = Math.max(...offres.map((item) => item.nombreCandidatures || candidatures.filter((c) => c.offreId === item.id).length), 1);
-                        const pct = Math.max((count / maxVal) * 100, 15);
+                        const count = o.nombreCandidatures ?? activeCandidatures.filter((c) => c.offreId === o.id).length;
+                        const maxVal = Math.max(...offres.map((item) => item.nombreCandidatures ?? activeCandidatures.filter((c) => c.offreId === item.id).length), 1);
+                        const pct = count === 0 ? 6 : Math.max((count / maxVal) * 100, 15);
                         return (
                           <div key={idx} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
                             <span style={{ fontSize: '13px', fontWeight: 800, color: '#1967d2', marginBottom: '6px' }}>{count}</span>
@@ -895,24 +933,24 @@ export const CompanyDashboard: React.FC = () => {
                 <div className="widget-content" style={{ padding: '20px 24px' }}>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                     {[
-                      { label: 'Candidatures Reçues', count: candidatures.length, color: '#3b82f6', pct: 100 },
+                      { label: 'Candidatures Reçues', count: activeCandidatures.length, color: '#3b82f6', pct: activeCandidatures.length ? 100 : 0 },
                       {
                         label: 'En Cours d’Examen',
-                        count: candidatures.filter((c) => c.statut === 'EN_COURS_EXAMEN' || c.statut === 'EN_ATTENTE').length,
+                        count: activeCandidatures.filter((c) => c.statut === 'EN_COURS_EXAMEN' || c.statut === 'EN_ATTENTE').length,
                         color: '#f59e0b',
-                        pct: candidatures.length ? Math.round((candidatures.filter((c) => c.statut === 'EN_COURS_EXAMEN' || c.statut === 'EN_ATTENTE').length / candidatures.length) * 100) : 0,
+                        pct: activeCandidatures.length ? Math.round((activeCandidatures.filter((c) => c.statut === 'EN_COURS_EXAMEN' || c.statut === 'EN_ATTENTE').length / activeCandidatures.length) * 100) : 0,
                       },
                       {
                         label: 'Sélectionnés en Entretien',
-                        count: entretiens.length,
+                        count: activeEntretiens.length,
                         color: '#8b5cf6',
-                        pct: candidatures.length ? Math.round((entretiens.length / candidatures.length) * 100) : 0,
+                        pct: activeCandidatures.length ? Math.round((activeEntretiens.length / activeCandidatures.length) * 100) : 0,
                       },
                       {
                         label: 'Candidats Retenus (Acceptés)',
-                        count: candidatures.filter((c) => c.statut === 'ACCEPTEE').length,
+                        count: activeCandidatures.filter((c) => c.statut === 'ACCEPTEE').length,
                         color: '#10b981',
-                        pct: candidatures.length ? Math.round((candidatures.filter((c) => c.statut === 'ACCEPTEE').length / candidatures.length) * 100) : 0,
+                        pct: activeCandidatures.length ? Math.round((activeCandidatures.filter((c) => c.statut === 'ACCEPTEE').length / activeCandidatures.length) * 100) : 0,
                       },
                     ].map((step, sIdx) => (
                       <div key={sIdx}>
@@ -1133,7 +1171,7 @@ export const CompanyDashboard: React.FC = () => {
                   <div className="row">
                     {filteredCandidatures.map((c) => {
                       const candPassage = passagesTests.find((p) => p.candidatureId === c.id);
-                      const existingInterview = entretiens.find((ent) => ent.candidatureId === c.id);
+                      const existingInterview = entretiens.find((ent) => ent.candidatureId === c.id && ent.statut !== 'ANNULE');
                       const offerObj = offres.find((o) => o.id === c.offreId);
                       const hasRequiredTest =
                         !!offerObj?.testTechniqueId ||
@@ -1770,10 +1808,10 @@ export const CompanyDashboard: React.FC = () => {
                                     <li>
                                       <button
                                         onClick={() => handleEditInterviewMeetingLink(ent)}
-                                        data-text="Modifier le lien / lieu"
-                                        title="Modifier le lien / lieu"
+                                        data-text="Reprogrammer / Modifier"
+                                        title="Reprogrammer la date ou modifier le lien / lieu"
                                       >
-                                        <span className="la la-link"></span>
+                                        <span className="la la-edit"></span>
                                       </button>
                                     </li>
                                     <li>
@@ -2102,6 +2140,15 @@ export const CompanyDashboard: React.FC = () => {
                     <option value="FERMEE">Clôturée</option>
                     <option value="BROUILLON">Brouillon</option>
                   </select>
+                </div>
+                <div className="form-group col-lg-4 col-md-12">
+                  <label>Date d’expiration (optionnel)</label>
+                  <input
+                    type="date"
+                    min={new Date().toISOString().slice(0, 10)}
+                    value={offerForm.dateExpiration}
+                    onChange={(e) => setOfferForm({ ...offerForm, dateExpiration: e.target.value })}
+                  />
                 </div>
                 <div className="form-group col-lg-12 col-md-12">
                   <label>Compétences requises (séparées par des virgules)</label>
@@ -2509,7 +2556,7 @@ export const CompanyDashboard: React.FC = () => {
                     (t) => t.offreId === selectedCandidateProfile.offreId && (t.publie ?? t.statut === 'PUBLIE')
                   );
                 const profileHasPassed = passagesTests.some((p) => p.candidatureId === selectedCandidateProfile.id);
-                const profileHasInterview = entretiens.some((ent) => ent.candidatureId === selectedCandidateProfile.id);
+                const profileHasInterview = entretiens.some((ent) => ent.candidatureId === selectedCandidateProfile.id && ent.statut !== 'ANNULE');
                 const profileWaitingTest = profileHasReqTest && !profileHasPassed;
                 if (
                   selectedCandidateProfile.statut === 'ACCEPTEE' ||

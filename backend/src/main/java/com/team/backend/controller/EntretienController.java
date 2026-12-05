@@ -138,8 +138,10 @@ public class EntretienController {
             );
         }
 
-        // Strictly 1 interview allowed per candidature
-        boolean alreadyHasInterview = !entretienRepository.findByCandidatureIdOrderByDateEntretienAsc(candApp.getId()).isEmpty();
+        // Strictly 1 active or completed interview allowed per candidature (cancelled interviews may be rescheduled)
+        boolean alreadyHasInterview = entretienRepository.findByCandidatureIdOrderByDateEntretienAsc(candApp.getId())
+            .stream()
+            .anyMatch(e -> e.getStatut() != StatutEntretien.ANNULE);
         if (alreadyHasInterview) {
             throw new ApiException(
                 HttpStatus.CONFLICT,

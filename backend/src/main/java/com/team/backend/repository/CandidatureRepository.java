@@ -9,6 +9,7 @@ import java.util.Optional;
 
 public interface CandidatureRepository extends JpaRepository<Candidature, Long> {
     boolean existsByCandidatIdAndOffreId(Long candidatId, Long offreId);
+    boolean existsByCandidatIdAndOffreEntrepriseId(Long candidatId, Long entrepriseId);
     Optional<Candidature> findByCandidatIdAndOffreId(Long candidatId, Long offreId);
     List<Candidature> findByCandidatIdOrderByDateCandidatureDesc(Long candidatId);
     List<Candidature> findByOffreIdOrderByDateCandidatureDesc(Long offreId);

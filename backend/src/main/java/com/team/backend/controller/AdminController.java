@@ -148,7 +148,7 @@ public class AdminController {
     @Transactional(readOnly = true)
     public List<OffreDTO> getAllOffresForModeration() {
         return offreRepository.findAll().stream()
-            .map(o -> mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId())))
+            .map(o -> mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE)))
             .toList();
     }
 
@@ -175,7 +175,7 @@ public class AdminController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Statut d'offre invalide.");
         }
         o = offreRepository.save(o);
-        return mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId()));
+        return mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE));
     }
 
     @DeleteMapping("/offres/{id}")
@@ -184,6 +184,14 @@ public class AdminController {
     public void deleteInappropriateOffre(@PathVariable Long id) {
         Offre o = offreRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable."));
+        if (candidatureRepository.countByOffreId(o.getId()) > 0) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Impossible de supprimer cette offre car elle possède des candidatures. Suspendez ou clôturez l'offre à la place."
+            );
+        }
+        jdbcTemplate.update("DELETE FROM favoris WHERE offre_id = ?", o.getId());
+        jdbcTemplate.update("UPDATE tests_techniques SET offre_id = NULL WHERE offre_id = ?", o.getId());
         offreRepository.delete(o);
     }
 

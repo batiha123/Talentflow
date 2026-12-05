@@ -2,6 +2,7 @@ package com.team.backend.controller;
 
 import com.team.backend.dto.DtoMapper;
 import com.team.backend.dto.OffreDTO;
+import com.team.backend.entity.Candidat;
 import com.team.backend.entity.Entreprise;
 import com.team.backend.entity.Offre;
 import com.team.backend.entity.RoleUtilisateur;
@@ -10,8 +11,10 @@ import com.team.backend.entity.StatutOffre;
 import com.team.backend.entity.TestTechnique;
 import com.team.backend.entity.Utilisateur;
 import com.team.backend.exception.ApiException;
+import com.team.backend.repository.CandidatRepository;
 import com.team.backend.repository.CandidatureRepository;
 import com.team.backend.repository.EntrepriseRepository;
+import com.team.backend.repository.FavoriRepository;
 import com.team.backend.repository.OffreRepository;
 import com.team.backend.repository.TestTechniqueRepository;
 import com.team.backend.security.SecurityUtils;
@@ -40,7 +43,9 @@ public class OffreController {
 
     private final OffreRepository offreRepository;
     private final EntrepriseRepository entrepriseRepository;
+    private final CandidatRepository candidatRepository;
     private final CandidatureRepository candidatureRepository;
+    private final FavoriRepository favoriRepository;
     private final TestTechniqueRepository testTechniqueRepository;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
@@ -48,14 +53,18 @@ public class OffreController {
     public OffreController(
         OffreRepository offreRepository,
         EntrepriseRepository entrepriseRepository,
+        CandidatRepository candidatRepository,
         CandidatureRepository candidatureRepository,
+        FavoriRepository favoriRepository,
         TestTechniqueRepository testTechniqueRepository,
         SecurityUtils securityUtils,
         DtoMapper mapper
     ) {
         this.offreRepository = offreRepository;
         this.entrepriseRepository = entrepriseRepository;
+        this.candidatRepository = candidatRepository;
         this.candidatureRepository = candidatureRepository;
+        this.favoriRepository = favoriRepository;
         this.testTechniqueRepository = testTechniqueRepository;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
@@ -92,6 +101,31 @@ public class OffreController {
     public OffreDTO getOffreById(@PathVariable Long id) {
         Offre o = offreRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre d'emploi introuvable."));
+
+        if (o.getStatut() != StatutOffre.ACTIVE) {
+            boolean allowed = false;
+            try {
+                Utilisateur u = securityUtils.getCurrentUtilisateur();
+                if (u.getRole() == RoleUtilisateur.ADMIN) {
+                    allowed = true;
+                } else if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
+                    Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId()).orElse(null);
+                    if (e != null && o.getEntreprise() != null && o.getEntreprise().getId().equals(e.getId())) {
+                        allowed = true;
+                    }
+                } else if (u.getRole() == RoleUtilisateur.CANDIDAT) {
+                    Candidat c = candidatRepository.findByUtilisateurId(u.getId()).orElse(null);
+                    if (c != null && candidatureRepository.existsByCandidatIdAndOffreId(c.getId(), o.getId())) {
+                        allowed = true;
+                    }
+                }
+            } catch (Exception ignored) {
+                // Unauthenticated user cannot view non-ACTIVE offers
+            }
+            if (!allowed) {
+                throw new ApiException(HttpStatus.NOT_FOUND, "Offre d'emploi introuvable ou non disponible.");
+            }
+        }
         return mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE));
     }
 
@@ -190,6 +224,18 @@ public class OffreController {
         Offre o = offreRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable."));
         verifyOfferOwnershipOrAdmin(u, o);
+        if (candidatureRepository.countByOffreId(o.getId()) > 0) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Impossible de supprimer cette offre car elle contient déjà des candidatures. Clôturez-la (statut Clôturée) à la place."
+            );
+        }
+        favoriRepository.deleteByOffreId(o.getId());
+        List<TestTechnique> legacyTests = testTechniqueRepository.findByOffreIdOrderByDateCreationDesc(o.getId());
+        for (TestTechnique lt : legacyTests) {
+            lt.setOffre(null);
+            testTechniqueRepository.save(lt);
+        }
         offreRepository.delete(o);
     }
 

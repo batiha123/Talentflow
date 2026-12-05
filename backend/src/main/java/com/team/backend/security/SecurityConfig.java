@@ -46,10 +46,10 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html", "/h2-console/**", "/bd", "/api/bd", "/firebase", "/api/firebase").permitAll()
+                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/offres", "/api/offres/{id}", "/api/entreprises", "/api/entreprises/{id}", "/api/stats/public", "/api/files/**").permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/send-verification-code", "/api/auth/verify-code", "/api/auth/login", "/api/users/register", "/api/users/sync", "/api/files/upload-public").permitAll()
-                .requestMatchers("/api/admin/**").hasRole("ADMIN")
+                .requestMatchers(HttpMethod.POST, "/api/auth/send-verification-code", "/api/auth/verify-code", "/api/auth/login", "/api/auth/forgot-password", "/api/auth/reset-password", "/api/users/register", "/api/users/sync", "/api/files/upload-public").permitAll()
+                .requestMatchers("/api/admin/**", "/bd", "/api/bd", "/firebase", "/api/firebase").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )
             .addFilterBefore(firebaseAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

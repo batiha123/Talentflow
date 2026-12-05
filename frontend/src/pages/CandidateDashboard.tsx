@@ -78,6 +78,16 @@ export const CandidateDashboard: React.FC = () => {
   const [currentQuestionIdx, setCurrentQuestionIdx] = useState(0);
   const [submittingTest, setSubmittingTest] = useState(false);
   const [testResult, setTestResult] = useState<PassageTest | null>(null);
+  const [testResultDetails, setTestResultDetails] = useState<Array<{
+    questionIndex: number;
+    question: string;
+    options: string[];
+    reponseChoisie: number;
+    bonneReponse: number;
+    estCorrect: boolean;
+    explication?: string;
+  }> | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
   const [loadingTest, setLoadingTest] = useState<number | null>(null);
   const [availableTests, setAvailableTests] = useState<Record<number, TestTechnique>>({});
 
@@ -156,6 +166,18 @@ export const CandidateDashboard: React.FC = () => {
       setCandidateAnswers(new Array(test.questions.length).fill(-1));
       setCurrentQuestionIdx(0);
       setTestResult(existingPassage || null);
+      setTestResultDetails(null);
+      if (existingPassage) {
+        setRemainingSeconds(null);
+        try {
+          const detailRes = await api.get(`/api/evaluations-tests/passages/${existingPassage.id}/details`);
+          setTestResultDetails(detailRes.data?.details || null);
+        } catch {
+          setTestResultDetails(null);
+        }
+      } else {
+        setRemainingSeconds(Math.max(1, test.dureeMinutes || 20) * 60);
+      }
     } catch (err: any) {
       toast.error(err, 'Lancement du test technique');
     } finally {
@@ -163,20 +185,23 @@ export const CandidateDashboard: React.FC = () => {
     }
   };
 
-  const handleSubmitTest = async () => {
-    if (!activeTestModal || !activeCandidatureForTest) return;
+  const handleSubmitTest = async (autoSubmit = false) => {
+    if (!activeTestModal || !activeCandidatureForTest || submittingTest) return;
 
-    const unreplied = candidateAnswers.filter((a) => a === -1).length;
-    if (unreplied > 0) {
-      const ok = await confirmProfessionalAction(
-        lang === 'ar' ? `أسئلة متبقية (${unreplied})` : `Questions restantes (${unreplied})`,
-        lang === 'ar' ? `لم تجب على ${unreplied} سؤال. هل ترغب في تأكيد وإرسال الاختبار ؟` : `Vous n'avez pas répondu à ${unreplied} question(s). Souhaitez-vous quand même valider votre test ?`,
-        lang === 'ar' ? 'تأكيد وإرسال الاختبار' : 'Valider le test'
-      );
-      if (!ok) return;
+    if (!autoSubmit) {
+      const unreplied = candidateAnswers.filter((a) => a === -1).length;
+      if (unreplied > 0) {
+        const ok = await confirmProfessionalAction(
+          lang === 'ar' ? `أسئلة متبقية (${unreplied})` : `Questions restantes (${unreplied})`,
+          lang === 'ar' ? `لم تجب على ${unreplied} سؤال. هل ترغب في تأكيد وإرسال الاختبار ؟` : `Vous n'avez pas répondu à ${unreplied} question(s). Souhaitez-vous quand même valider votre test ?`,
+          lang === 'ar' ? 'تأكيد وإرسال الاختبار' : 'Valider le test'
+        );
+        if (!ok) return;
+      }
     }
 
     setSubmittingTest(true);
+    setRemainingSeconds(null);
     try {
       const res = await api.post('/api/evaluations-tests/tests/passer', {
         testId: activeTestModal.id,
@@ -184,14 +209,22 @@ export const CandidateDashboard: React.FC = () => {
         reponsesChoisies: candidateAnswers,
       });
       setTestResult(res.data);
+      try {
+        const detailRes = await api.get(`/api/evaluations-tests/passages/${res.data.id}/details`);
+        setTestResultDetails(detailRes.data?.details || null);
+      } catch {
+        setTestResultDetails(null);
+      }
       await loadCandidateData();
       await showProfessionalSuccessModal(
         res.data.reussi
           ? (lang === 'ar' ? 'تهانينا ! تم اجتياز الاختبار بنجاح 🎉' : 'Félicitations ! Test Validé 🎉')
           : (lang === 'ar' ? 'اكتمل الاختبار التقني' : 'Test Technique Terminé'),
-        lang === 'ar'
-          ? `نتيجتك : ${res.data.score}% (${res.data.bonnesReponses}/${res.data.totalQuestions} إجابة صحيحة). تم إرسال نتيجتك لمسؤول التوظيف.`
-          : `Votre score : ${res.data.score}% (${res.data.bonnesReponses}/${res.data.totalQuestions} bonnes réponses). Le résultat a été transmis à l'entreprise.`
+        autoSubmit
+          ? `Temps écoulé ! Votre test a été soumis automatiquement. Score : ${res.data.score}% (${res.data.bonnesReponses}/${res.data.totalQuestions}).`
+          : (lang === 'ar'
+              ? `نتيجتك : ${res.data.score}% (${res.data.bonnesReponses}/${res.data.totalQuestions} إجابة صحيحة). تم إرسال نتيجتك لمسؤول التوظيف.`
+              : `Votre score : ${res.data.score}% (${res.data.bonnesReponses}/${res.data.totalQuestions} bonnes réponses). Le résultat a été transmis à l'entreprise.`)
       );
     } catch (err: any) {
       toast.error(err, 'Soumission du test technique');
@@ -199,6 +232,18 @@ export const CandidateDashboard: React.FC = () => {
       setSubmittingTest(false);
     }
   };
+
+  useEffect(() => {
+    if (!activeTestModal || testResult || remainingSeconds === null) return;
+    if (remainingSeconds <= 0) {
+      handleSubmitTest(true);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setRemainingSeconds((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [activeTestModal, testResult, remainingSeconds]);
 
   useEffect(() => {
     if (loading) return;
@@ -372,7 +417,7 @@ export const CandidateDashboard: React.FC = () => {
     },
   ];
 
-  const completion = candidat?.completionPercentage || 85;
+  const completion = candidat?.completionPercentage ?? 0;
   const filteredApplications =
     appStatusFilter === 'ALL'
       ? candidatures
@@ -406,14 +451,14 @@ export const CandidateDashboard: React.FC = () => {
     <DashboardLayout
       title={
         lang === 'ar'
-          ? `مرحباً، ${user?.nom === 'Mohamed Gomri' ? 'محمد القمري' : (user?.nom || 'المرشح')} !`
+          ? `مرحباً، ${user?.nom || 'المرشح'} !`
           : `Bonjour, ${user?.nom || 'Candidat'} !`
       }
       subtitle={
-        lang === 'ar'
-          ? 'مهندس برمجيات شامل (Full Stack) · باريس، فرنسا · إدارة الملف وترشيحات التوظيف'
-          : (candidat?.titreProfil
-              ? `${candidat.titreProfil} · ${candidat.adresse || 'France'}`
+        candidat?.titreProfil
+          ? `${candidat.titreProfil}${candidat.adresse ? ` · ${candidat.adresse}` : ''}`
+          : (lang === 'ar'
+              ? 'إدارة الملف الشخصي، السيرة الذاتية، الترشيحات والمقابلات'
               : 'Gérez votre profil, votre CV PDF, vos candidatures et vos entretiens')
       }
       roleLabel={lang === 'ar' ? 'مرشح' : 'CANDIDAT'}
@@ -1739,46 +1784,51 @@ export const CandidateDashboard: React.FC = () => {
                 {/* Détail questions et explications */}
                 <div style={{ textAlign: 'left', marginBottom: '24px' }}>
                   <h5 style={{ fontSize: '15px', fontWeight: 700, color: '#1e293b', marginBottom: '12px' }}>
-                    📖 Corrigé pédagogique & explications de l’IA :
+                    📖 Corrigé détaillé & explications :
                   </h5>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                    {activeTestModal.questions.map((q, idx) => {
-                      const userRep = candidateAnswers[idx];
-                      const isCorrect = userRep === q.bonneReponse;
-                      return (
-                        <div
-                          key={idx}
-                          style={{
-                            background: isCorrect ? '#f0fdf4' : '#fef2f2',
-                            border: `1px solid ${isCorrect ? '#bbf7d0' : '#fecaca'}`,
-                            borderRadius: '12px',
-                            padding: '14px 18px',
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px' }}>
-                            <strong style={{ fontSize: '14px', color: '#1e293b' }}>
-                              Question {idx + 1} : {q.question}
-                            </strong>
-                            <span style={{ fontSize: '12px', fontWeight: 700, color: isCorrect ? '#15803d' : '#b91c1c' }}>
-                              {isCorrect ? '✓ Correct' : '✗ Incorrect'}
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '13px', color: '#334155', marginBottom: '4px' }}>
-                            Votre réponse : <strong>{userRep >= 0 ? q.options[userRep] : 'Non répondu'}</strong>
-                          </div>
-                          {!isCorrect && (
-                            <div style={{ fontSize: '13px', color: '#15803d', fontWeight: 600, marginBottom: '4px' }}>
-                              Bonne réponse : {q.options[q.bonneReponse]}
+                    {testResultDetails && testResultDetails.length > 0 ? (
+                      testResultDetails.map((d, idx) => {
+                        const isCorrect = d.estCorrect;
+                        return (
+                          <div
+                            key={idx}
+                            style={{
+                              background: isCorrect ? '#f0fdf4' : '#fef2f2',
+                              border: `1px solid ${isCorrect ? '#bbf7d0' : '#fecaca'}`,
+                              borderRadius: '12px',
+                              padding: '14px 18px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '6px' }}>
+                              <strong style={{ fontSize: '14px', color: '#1e293b' }}>
+                                Question {idx + 1} : {d.question}
+                              </strong>
+                              <span style={{ fontSize: '12px', fontWeight: 700, color: isCorrect ? '#15803d' : '#b91c1c' }}>
+                                {isCorrect ? '✓ Correct' : '✗ Incorrect'}
+                              </span>
                             </div>
-                          )}
-                          {q.explication && (
-                            <div style={{ fontSize: '12px', color: '#64748b', fontStyle: 'italic', marginTop: '4px' }}>
-                              💡 {q.explication}
+                            <div style={{ fontSize: '13px', color: '#334155', marginBottom: '4px' }}>
+                              Votre réponse : <strong>{d.reponseChoisie >= 0 && d.options[d.reponseChoisie] ? d.options[d.reponseChoisie] : 'Non répondu'}</strong>
                             </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                            {!isCorrect && d.bonneReponse >= 0 && d.options[d.bonneReponse] && (
+                              <div style={{ fontSize: '13px', color: '#15803d', fontWeight: 600, marginBottom: '4px' }}>
+                                Bonne réponse : {d.options[d.bonneReponse]}
+                              </div>
+                            )}
+                            {d.explication && (
+                              <div style={{ fontSize: '12px', color: '#64748b', fontStyle: 'italic', marginTop: '4px' }}>
+                                💡 {d.explication}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    ) : (
+                      <div style={{ padding: '14px 18px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: '13px', color: '#64748b' }}>
+                        Score enregistré : <strong>{testResult.bonnesReponses}/{testResult.totalQuestions}</strong> ({testResult.score}%).
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -1787,6 +1837,8 @@ export const CandidateDashboard: React.FC = () => {
                   onClick={() => {
                     setActiveTestModal(null);
                     setTestResult(null);
+                    setTestResultDetails(null);
+                    setRemainingSeconds(null);
                   }}
                   className="theme-btn btn-style-one"
                   style={{ minWidth: '220px' }}
@@ -1798,25 +1850,53 @@ export const CandidateDashboard: React.FC = () => {
               /* En cours de passage de test */
               <div>
                 {/* Header */}
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px', borderBottom: '1px solid #f1f5f9', paddingBottom: '14px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '18px', borderBottom: '1px solid #f1f5f9', paddingBottom: '14px', gap: '12px' }}>
                   <div>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', borderRadius: '16px', background: 'linear-gradient(135deg, #4f46e5, #6366f1)', color: '#fff', fontSize: '11px', fontWeight: 700, marginBottom: '6px' }}>
-                      ⚡ TEST TECHNIQUE QCM IA
+                      📋 TEST TECHNIQUE QCM
                     </span>
                     <h3 style={{ margin: 0, fontSize: '20px', fontWeight: 800, color: '#0f172a' }}>
                       {activeTestModal.titre}
                     </h3>
                     <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '13px' }}>
-                      Poste : <strong>{activeCandidatureForTest?.offreTitre}</strong> · Durée conseillée : {activeTestModal.dureeMinutes} min
+                      Poste : <strong>{activeCandidatureForTest?.offreTitre}</strong> · Durée : {activeTestModal.dureeMinutes} min · Score min : {activeTestModal.scoreMinimum}%
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTestModal(null)}
-                    style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '32px', height: '32px', cursor: 'pointer' }}
-                  >
-                    ✕
-                  </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
+                    {remainingSeconds !== null && (
+                      <div
+                        style={{
+                          padding: '6px 12px',
+                          borderRadius: '10px',
+                          background: remainingSeconds <= 60 ? '#fee2e2' : '#eef2ff',
+                          color: remainingSeconds <= 60 ? '#b91c1c' : '#3730a3',
+                          fontWeight: 800,
+                          fontSize: '14px',
+                          fontVariantNumeric: 'tabular-nums',
+                          border: `1px solid ${remainingSeconds <= 60 ? '#fca5a5' : '#c7d2fe'}`,
+                        }}
+                      >
+                        ⏱ {String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:{String(remainingSeconds % 60).padStart(2, '0')}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await confirmProfessionalAction(
+                          'Quitter le test en cours ?',
+                          'Votre progression actuelle ne sera pas enregistrée. Voulez-vous vraiment fermer ce test ?',
+                          'Fermer le test'
+                        );
+                        if (ok) {
+                          setActiveTestModal(null);
+                          setRemainingSeconds(null);
+                        }
+                      }}
+                      style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '32px', height: '32px', cursor: 'pointer' }}
+                    >
+                      ✕
+                    </button>
+                  </div>
                 </div>
 
                 {/* Progress bar */}
@@ -1942,7 +2022,7 @@ export const CandidateDashboard: React.FC = () => {
                       <button
                         type="button"
                         disabled={submittingTest}
-                        onClick={handleSubmitTest}
+                        onClick={() => handleSubmitTest(false)}
                         style={{
                           padding: '10px 24px',
                           borderRadius: '8px',

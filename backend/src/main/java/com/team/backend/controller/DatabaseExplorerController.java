@@ -41,6 +41,9 @@ public class DatabaseExplorerController {
         for (String table : TABLES) {
             try {
                 List<Map<String, Object>> rows = jdbcTemplate.queryForList("SELECT * FROM " + table + " ORDER BY id ASC");
+                if ("utilisateurs".equals(table)) {
+                    rows.forEach(r -> r.remove("password_hash"));
+                }
                 result.put(table, rows);
             } catch (Exception e) {
                 result.put(table, List.of());

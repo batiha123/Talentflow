@@ -3,10 +3,13 @@ package com.team.backend.controller;
 import com.team.backend.dto.CandidatDTO;
 import com.team.backend.dto.DtoMapper;
 import com.team.backend.entity.Candidat;
+import com.team.backend.entity.Entreprise;
 import com.team.backend.entity.RoleUtilisateur;
 import com.team.backend.entity.Utilisateur;
 import com.team.backend.exception.ApiException;
 import com.team.backend.repository.CandidatRepository;
+import com.team.backend.repository.CandidatureRepository;
+import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.UtilisateurRepository;
 import com.team.backend.security.SecurityUtils;
 import jakarta.validation.Valid;
@@ -22,17 +25,23 @@ public class CandidatController {
 
     private final CandidatRepository candidatRepository;
     private final UtilisateurRepository utilisateurRepository;
+    private final EntrepriseRepository entrepriseRepository;
+    private final CandidatureRepository candidatureRepository;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
 
     public CandidatController(
         CandidatRepository candidatRepository,
         UtilisateurRepository utilisateurRepository,
+        EntrepriseRepository entrepriseRepository,
+        CandidatureRepository candidatureRepository,
         SecurityUtils securityUtils,
         DtoMapper mapper
     ) {
         this.candidatRepository = candidatRepository;
         this.utilisateurRepository = utilisateurRepository;
+        this.entrepriseRepository = entrepriseRepository;
+        this.candidatureRepository = candidatureRepository;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
     }
@@ -107,8 +116,22 @@ public class CandidatController {
     @GetMapping("/{id}")
     @Transactional(readOnly = true)
     public CandidatDTO getCandidatById(@PathVariable Long id) {
+        Utilisateur u = securityUtils.getCurrentUtilisateur();
         Candidat c = candidatRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Candidat introuvable."));
+
+        boolean isAdmin = u.getRole() == RoleUtilisateur.ADMIN;
+        boolean isSelf = c.getUtilisateur() != null && c.getUtilisateur().getId().equals(u.getId());
+        boolean isRecruiterWithApplication = false;
+        if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
+            Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId()).orElse(null);
+            if (e != null) {
+                isRecruiterWithApplication = candidatureRepository.existsByCandidatIdAndOffreEntrepriseId(c.getId(), e.getId());
+            }
+        }
+        if (!isAdmin && !isSelf && !isRecruiterWithApplication) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Accès refusé à ce profil candidat.");
+        }
         return mapper.toCandidatDTO(c);
     }
 }

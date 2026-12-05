@@ -11,5 +11,6 @@ public interface FavoriRepository extends JpaRepository<Favori, Long> {
     Optional<Favori> findByCandidatIdAndOffreId(Long candidatId, Long offreId);
     boolean existsByCandidatIdAndOffreId(Long candidatId, Long offreId);
     void deleteByCandidatIdAndOffreId(Long candidatId, Long offreId);
+    void deleteByOffreId(Long offreId);
     long countByCandidatId(Long candidatId);
 }

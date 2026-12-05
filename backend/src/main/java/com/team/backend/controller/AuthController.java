@@ -13,6 +13,7 @@ import com.team.backend.repository.CandidatRepository;
 import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.OffreRepository;
 import com.team.backend.repository.UtilisateurRepository;
+import com.team.backend.security.JwtTokenService;
 import com.team.backend.service.EmailVerificationService;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -32,6 +33,7 @@ public class AuthController {
     private final EntrepriseRepository entrepriseRepository;
     private final OffreRepository offreRepository;
     private final PasswordEncoder passwordEncoder;
+    private final JwtTokenService jwtTokenService;
     private final DtoMapper mapper;
 
     public AuthController(
@@ -41,6 +43,7 @@ public class AuthController {
         EntrepriseRepository entrepriseRepository,
         OffreRepository offreRepository,
         PasswordEncoder passwordEncoder,
+        JwtTokenService jwtTokenService,
         DtoMapper mapper
     ) {
         this.emailVerificationService = emailVerificationService;
@@ -49,12 +52,46 @@ public class AuthController {
         this.entrepriseRepository = entrepriseRepository;
         this.offreRepository = offreRepository;
         this.passwordEncoder = passwordEncoder;
+        this.jwtTokenService = jwtTokenService;
         this.mapper = mapper;
     }
 
     public record SendCodeRequest(String email) {}
     public record VerifyCodeRequest(String email, String code) {}
     public record LoginRequest(String email, String password) {}
+    public record ResetPasswordRequest(String email, String code, String newPassword) {}
+
+    @PostMapping("/forgot-password")
+    public Map<String, Object> forgotPassword(@RequestBody SendCodeRequest req) {
+        emailVerificationService.sendPasswordResetCode(req != null ? req.email() : null);
+        return Map.of(
+            "sent", true,
+            "message", "Un code de réinitialisation à 6 chiffres a été envoyé à votre adresse e-mail."
+        );
+    }
+
+    @PostMapping("/reset-password")
+    @Transactional
+    public Map<String, Object> resetPassword(@RequestBody ResetPasswordRequest req) {
+        if (req == null || req.email() == null || req.email().isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "L'adresse e-mail est obligatoire.");
+        }
+        if (req.newPassword() == null || req.newPassword().length() < 6) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le nouveau mot de passe doit contenir au moins 6 caractères.");
+        }
+        String normalizedEmail = req.email().trim().toLowerCase();
+        emailVerificationService.verifyAndConsumeResetCode(normalizedEmail, req.code());
+
+        Utilisateur u = utilisateurRepository.findByEmail(normalizedEmail)
+            .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Compte introuvable."));
+        u.setPasswordHash(passwordEncoder.encode(req.newPassword()));
+        utilisateurRepository.save(u);
+
+        return Map.of(
+            "reset", true,
+            "message", "Votre mot de passe a été réinitialisé avec succès. Vous pouvez maintenant vous connecter."
+        );
+    }
 
     @PostMapping("/send-verification-code")
     public Map<String, Object> sendVerificationCode(@RequestBody SendCodeRequest req) {
@@ -105,7 +142,7 @@ public class AuthController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Veuillez saisir votre mot de passe.");
         }
 
-        String token = "dev-token:" + u.getFirebaseUid() + ":" + u.getEmail() + ":" + u.getNom();
+        String token = jwtTokenService.generateToken(u);
 
         Map<String, Object> result = new HashMap<>();
         result.put("token", token);

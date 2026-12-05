@@ -8,7 +8,11 @@ import com.team.backend.dto.UtilisateurDTO;
 import com.team.backend.entity.EmailVerificationCode;
 import com.team.backend.entity.RoleUtilisateur;
 import com.team.backend.entity.StatutCandidature;
+import com.team.backend.entity.Utilisateur;
 import com.team.backend.repository.EmailVerificationCodeRepository;
+import com.team.backend.repository.UtilisateurRepository;
+import com.team.backend.security.JwtTokenService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -39,9 +43,25 @@ class BackendApplicationTests {
     @Autowired
     private EmailVerificationCodeRepository verificationCodeRepository;
 
-    private static final String CANDIDAT_TOKEN = "Bearer dev-token:uid-candidat-1:marie.dubois@talentflow.io:Marie Dubois";
-    private static final String ENTREPRISE_TOKEN = "Bearer dev-token:uid-entreprise-1:recrutement@novastudio.io:Sophie Mercier";
-    private static final String ADMIN_TOKEN = "Bearer dev-token:uid-admin-1:admin@talentflow.io:Alexandre Moreau";
+    @Autowired
+    private UtilisateurRepository utilisateurRepository;
+
+    @Autowired
+    private JwtTokenService jwtTokenService;
+
+    private String CANDIDAT_TOKEN;
+    private String ENTREPRISE_TOKEN;
+    private String ADMIN_TOKEN;
+
+    @BeforeEach
+    void initSignedTokens() {
+        Utilisateur cand = utilisateurRepository.findByEmail("marie.dubois@talentflow.io").orElseThrow();
+        Utilisateur ent = utilisateurRepository.findByEmail("recrutement@novastudio.io").orElseThrow();
+        Utilisateur adm = utilisateurRepository.findByEmail("admin@talentflow.io").orElseThrow();
+        CANDIDAT_TOKEN = "Bearer " + jwtTokenService.generateToken(cand);
+        ENTREPRISE_TOKEN = "Bearer " + jwtTokenService.generateToken(ent);
+        ADMIN_TOKEN = "Bearer " + jwtTokenService.generateToken(adm);
+    }
 
     @Test
     void shouldListPublicJobOffersAndFilter() throws Exception {
@@ -292,6 +312,17 @@ class BackendApplicationTests {
                 .header("Authorization", ADMIN_TOKEN))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.content").isArray());
+
+        // Forged unsigned dev-token MUST BE REJECTED -> 403 FORBIDDEN
+        mockMvc.perform(get("/api/users/me")
+                .header("Authorization", "Bearer dev-token:uid-admin-1:admin@talentflow.io:Admin"))
+            .andExpect(status().isForbidden());
+
+        // Public /api/bd and /bd MUST BE LOCKED DOWN -> 403 FORBIDDEN
+        mockMvc.perform(get("/api/bd"))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/bd"))
+            .andExpect(status().isForbidden());
     }
 
     @Test

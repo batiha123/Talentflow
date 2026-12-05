@@ -28,11 +28,6 @@ public class TestEtEvaluationController {
         return service.creerTestPourOffre(req);
     }
 
-    @PostMapping("/agent-chat")
-    public AgentChatResponse chatAvecAgent(@Valid @RequestBody AgentChatRequest req) {
-        return service.chatAvecAgent(req);
-    }
-
     @PutMapping("/tests/{id}")
     public TestTechniqueDTO modifierTest(@PathVariable Long id, @Valid @RequestBody UpdateTestRequest req) {
         return service.modifierTest(id, req);
@@ -85,13 +80,8 @@ public class TestEtEvaluationController {
     }
 
     // =========================================================================
-    // ÉVALUATION IA (Note sur 20 & Recommandation)
+    // DÉCISIONS RECRUTEUR & ÉVALUATIONS
     // =========================================================================
-
-    @PostMapping("/evaluer/{candidatureId}")
-    public EvaluationIADTO evaluerCandidature(@PathVariable Long candidatureId) {
-        return service.evaluerCandidatureIA(candidatureId);
-    }
 
     @GetMapping("/candidature/{candidatureId}")
     public EvaluationIADTO getEvaluationCandidature(@PathVariable Long candidatureId) {

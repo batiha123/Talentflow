@@ -135,17 +135,23 @@ public class CandidatureController {
             throw new ApiException(HttpStatus.CONFLICT, "Vous avez déjà postulé à cette offre d'emploi.");
         }
 
+        String effectiveCv = (req.cvUrlSpecifique() != null && !req.cvUrlSpecifique().isBlank())
+            ? req.cvUrlSpecifique().trim()
+            : candidat.getCvUrl();
+        if (effectiveCv == null || effectiveCv.isBlank()) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Un CV est obligatoire pour postuler. Veuillez joindre un CV PDF ou le renseigner dans votre profil."
+            );
+        }
+
         Candidature c = new Candidature();
         c.setCandidat(candidat);
         c.setOffre(offre);
         c.setDateCandidature(LocalDateTime.now());
         c.setStatut(StatutCandidature.EN_ATTENTE);
         c.setLettreMotivation(req.lettreMotivation() != null ? req.lettreMotivation().trim() : null);
-        c.setCvUrlSpecifique(
-            req.cvUrlSpecifique() != null && !req.cvUrlSpecifique().isBlank()
-                ? req.cvUrlSpecifique().trim()
-                : candidat.getCvUrl()
-        );
+        c.setCvUrlSpecifique(effectiveCv);
         c.setScoreMatching(computeMatchingScore(candidat.getCompetences(), offre.getCompetencesRequises()));
 
         c = candidatureRepository.save(c);

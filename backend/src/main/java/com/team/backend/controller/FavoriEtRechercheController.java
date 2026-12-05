@@ -53,7 +53,7 @@ public class FavoriEtRechercheController {
                 f.getId(),
                 c.getId(),
                 f.getDateAjout(),
-                mapper.toOffreDTO(f.getOffre(), candidatureRepository.countByOffreId(f.getOffre().getId()))
+                mapper.toOffreDTO(f.getOffre(), candidatureRepository.countByOffreIdAndStatutNot(f.getOffre().getId(), StatutCandidature.RETIREE))
             ))
             .toList();
     }
@@ -66,6 +66,10 @@ public class FavoriEtRechercheController {
         Offre o = offreRepository.findById(offreId)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Offre introuvable."));
 
+        if (o.getStatut() != StatutOffre.ACTIVE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Impossible d'ajouter une offre non active aux favoris.");
+        }
+
         Favori f = favoriRepository.findByCandidatIdAndOffreId(c.getId(), offreId)
             .orElseGet(() -> favoriRepository.save(new Favori(c, o)));
 
@@ -73,7 +77,7 @@ public class FavoriEtRechercheController {
             f.getId(),
             c.getId(),
             f.getDateAjout(),
-            mapper.toOffreDTO(o, candidatureRepository.countByOffreId(o.getId()))
+            mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE))
         );
     }
 

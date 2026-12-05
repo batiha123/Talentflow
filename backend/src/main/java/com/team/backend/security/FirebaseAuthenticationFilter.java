@@ -1,7 +1,5 @@
 package com.team.backend.security;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseToken;
 import com.team.backend.config.FirebaseConfig;
@@ -19,8 +17,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.Base64;
 import java.util.Collections;
 import java.util.Optional;
 
@@ -29,11 +25,16 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
 
     private final FirebaseConfig firebaseConfig;
     private final UtilisateurRepository utilisateurRepository;
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    private final JwtTokenService jwtTokenService;
 
-    public FirebaseAuthenticationFilter(FirebaseConfig firebaseConfig, UtilisateurRepository utilisateurRepository) {
+    public FirebaseAuthenticationFilter(
+        FirebaseConfig firebaseConfig,
+        UtilisateurRepository utilisateurRepository,
+        JwtTokenService jwtTokenService
+    ) {
         this.firebaseConfig = firebaseConfig;
         this.utilisateurRepository = utilisateurRepository;
+        this.jwtTokenService = jwtTokenService;
     }
 
     @Override
@@ -48,9 +49,11 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
             String token = authHeader.substring(7).trim();
             if (!token.isEmpty()) {
                 try {
-                    TokenClaims claims = verifyOrExtractClaims(token);
-                    if (claims != null && claims.uid != null) {
-                        Optional<Utilisateur> optUser = utilisateurRepository.findByFirebaseUid(claims.uid);
+                    TokenClaims claims = verifyTokenClaims(token);
+                    if (claims != null && (claims.uid != null || claims.email != null)) {
+                        Optional<Utilisateur> optUser = claims.uid != null
+                            ? utilisateurRepository.findByFirebaseUid(claims.uid)
+                            : Optional.empty();
                         if (optUser.isEmpty() && claims.email != null) {
                             optUser = utilisateurRepository.findByEmail(claims.email);
                         }
@@ -77,8 +80,8 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
                                 Collections.singletonList(new SimpleGrantedAuthority("ROLE_" + u.getRole().name()))
                             );
                             SecurityContextHolder.getContext().setAuthentication(authentication);
-                        } else {
-                            // Authenticated in Firebase, about to sync with PostgreSQL (/api/users/sync)
+                        } else if (claims.fromFirebase) {
+                            // Cryptographically verified Firebase user about to sync (/api/users/sync)
                             AuthenticatedUser principal = new AuthenticatedUser(
                                 claims.uid,
                                 claims.email,
@@ -96,7 +99,7 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
                         }
                     }
                 } catch (Exception ignored) {
-                    // Invalid token leaves SecurityContext unauthenticated
+                    // Invalid or forged token leaves SecurityContext unauthenticated
                 }
             }
         }
@@ -104,38 +107,22 @@ public class FirebaseAuthenticationFilter extends OncePerRequestFilter {
         filterChain.doFilter(request, response);
     }
 
-    private TokenClaims verifyOrExtractClaims(String token) throws Exception {
-        // 1. If Firebase Admin SDK is configured with a service account, verify cryptographically
-        if (firebaseConfig.isFirebaseInitialized() && !token.startsWith("dev-token:")) {
+    private TokenClaims verifyTokenClaims(String token) throws Exception {
+        // 1. Verify HMAC-SHA256 signed backend JWT
+        Optional<JwtTokenService.JwtClaims> jwtClaims = jwtTokenService.verifyToken(token);
+        if (jwtClaims.isPresent()) {
+            JwtTokenService.JwtClaims c = jwtClaims.get();
+            return new TokenClaims(c.uid(), c.email(), c.name(), false);
+        }
+
+        // 2. If Firebase Admin SDK is configured with a service account, verify cryptographically
+        if (firebaseConfig.isFirebaseInitialized()) {
             FirebaseToken decodedToken = FirebaseAuth.getInstance().verifyIdToken(token);
-            return new TokenClaims(decodedToken.getUid(), decodedToken.getEmail(), decodedToken.getName());
+            return new TokenClaims(decodedToken.getUid(), decodedToken.getEmail(), decodedToken.getName(), true);
         }
 
-        // 2. Support explicit dev/demo tokens: "dev-token:<firebaseUid>:<email>:<name>"
-        if (token.startsWith("dev-token:")) {
-            String[] parts = token.split(":", 4);
-            String uid = parts.length > 1 ? parts[1] : null;
-            String email = parts.length > 2 ? parts[2] : null;
-            String name = parts.length > 3 ? parts[3] : "Utilisateur";
-            return new TokenClaims(uid, email, name);
-        }
-
-        // 3. Support standard Firebase client JWT payload extraction when running locally without service-account.json
-        String[] jwtParts = token.split("\\.");
-        if (jwtParts.length == 3) {
-            byte[] decodedBytes = Base64.getUrlDecoder().decode(jwtParts[1]);
-            String payloadJson = new String(decodedBytes, StandardCharsets.UTF_8);
-            JsonNode node = objectMapper.readTree(payloadJson);
-            String uid = node.hasNonNull("user_id") ? node.get("user_id").asText()
-                : (node.hasNonNull("sub") ? node.get("sub").asText() : null);
-            String email = node.hasNonNull("email") ? node.get("email").asText() : null;
-            String name = node.hasNonNull("name") ? node.get("name").asText() : email;
-            if (uid != null) {
-                return new TokenClaims(uid, email, name);
-            }
-        }
         return null;
     }
 
-    private record TokenClaims(String uid, String email, String name) {}
+    private record TokenClaims(String uid, String email, String name, boolean fromFirebase) {}
 }
