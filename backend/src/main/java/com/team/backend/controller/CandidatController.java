@@ -77,7 +77,7 @@ public class CandidatController {
         c.setTitreProfil(req.titreProfil());
         c.setBio(req.bio());
         c.setAdresse(req.adresse());
-        c.setCompetences(req.competences());
+        c.setCompetences(InputValidationUtils.deduplicateCsvSkills(req.competences()));
         c.setFormation(req.formation());
         c.setExperience(req.experience());
         if (req.cvUrl() != null && !req.cvUrl().isBlank()) {

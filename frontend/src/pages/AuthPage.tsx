@@ -299,7 +299,7 @@ export const AuthPage: React.FC = () => {
           return;
         }
 
-        await sendVerificationCode(cleanEmail);
+        await sendVerificationCode(cleanEmail, role === 'ENTREPRISE' ? nomEntreprise.trim() : undefined);
         setEmail(cleanEmail);
         setVerificationCode('');
         setResendCooldown(30);

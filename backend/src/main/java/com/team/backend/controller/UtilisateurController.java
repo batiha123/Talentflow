@@ -125,11 +125,15 @@ public class UtilisateurController {
             : RoleUtilisateur.CANDIDAT;
 
         if (assignedRole == RoleUtilisateur.ENTREPRISE) {
-            if (req.nomEntreprise() == null || req.nomEntreprise().trim().length() < 2) {
+            String cleanCompName = InputValidationUtils.normalizeSpaces(req.nomEntreprise());
+            if (cleanCompName == null || cleanCompName.length() < 2) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom de l'entreprise est obligatoire (minimum 2 caractères).");
             }
-            if (entrepriseRepository.findByNomEntrepriseIgnoreCase(req.nomEntreprise().trim()).isPresent()) {
-                throw new ApiException(HttpStatus.CONFLICT, "Une entreprise portant le nom « " + req.nomEntreprise().trim() + " » existe déjà.");
+            boolean compExists = entrepriseRepository.findAll().stream()
+                .anyMatch(existing -> existing.getNomEntreprise() != null
+                    && InputValidationUtils.normalizeSpaces(existing.getNomEntreprise()).equalsIgnoreCase(cleanCompName));
+            if (compExists) {
+                throw new ApiException(HttpStatus.CONFLICT, "Une entreprise portant le nom « " + cleanCompName + " » existe déjà.");
             }
         }
 
@@ -207,14 +211,28 @@ public class UtilisateurController {
                 .orElseGet(() -> new Candidat(savedUser, "", "", ""));
             if (req.titreProfil() != null) c.setTitreProfil(req.titreProfil().trim());
             if (req.adresse() != null) c.setAdresse(req.adresse().trim());
-            if (req.competences() != null) c.setCompetences(req.competences().trim());
+            if (req.competences() != null) c.setCompetences(InputValidationUtils.deduplicateCsvSkills(req.competences()));
             if (req.bio() != null) c.setBio(req.bio().trim());
             if (req.photoUrl() != null && !req.photoUrl().isBlank()) c.setPhotoUrl(req.photoUrl().trim());
             candidatRepository.save(c);
         } else if (savedUser.getRole() == RoleUtilisateur.ENTREPRISE) {
             Entreprise e = entrepriseRepository.findByUtilisateurId(savedUser.getId())
                 .orElseGet(() -> new Entreprise(savedUser, savedUser.getNom(), "", "", ""));
-            if (req.nomEntreprise() != null && !req.nomEntreprise().isBlank()) e.setNomEntreprise(req.nomEntreprise().trim());
+            if (req.nomEntreprise() != null && !req.nomEntreprise().isBlank()) {
+                String cleanCompName = InputValidationUtils.normalizeSpaces(req.nomEntreprise());
+                if (cleanCompName.length() < 2) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom de l'entreprise doit contenir au moins 2 caractères.");
+                }
+                final Long currentEntId = e.getId();
+                boolean compExists = entrepriseRepository.findAll().stream()
+                    .filter(other -> currentEntId == null || !other.getId().equals(currentEntId))
+                    .anyMatch(other -> other.getNomEntreprise() != null
+                        && InputValidationUtils.normalizeSpaces(other.getNomEntreprise()).equalsIgnoreCase(cleanCompName));
+                if (compExists) {
+                    throw new ApiException(HttpStatus.CONFLICT, "Une autre entreprise porte déjà le nom « " + cleanCompName + " ».");
+                }
+                e.setNomEntreprise(cleanCompName);
+            }
             if (req.secteur() != null) e.setSecteur(req.secteur().trim());
             if (req.adresse() != null) e.setAdresse(req.adresse().trim());
             if (req.siteWeb() != null) e.setSiteWeb(req.siteWeb().trim());

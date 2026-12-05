@@ -339,7 +339,7 @@ public class OffreController {
         o.setCategorie(req.categorie() != null && !req.categorie().isBlank() ? req.categorie().trim() : "Ingénierie & Tech");
         o.setTypeContrat(req.typeContrat().trim());
         o.setNiveauExperience(req.niveauExperience() != null && !req.niveauExperience().isBlank() ? req.niveauExperience().trim() : "Confirmé");
-        o.setCompetencesRequises(req.competencesRequises() != null ? req.competencesRequises().trim() : null);
+        o.setCompetencesRequises(com.team.backend.security.InputValidationUtils.deduplicateCsvSkills(req.competencesRequises()));
         o.setSalaire(req.salaire());
         o.setSalaireMax(req.salaireMax());
         o.setDateExpiration(req.dateExpiration());

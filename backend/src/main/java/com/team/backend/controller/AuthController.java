@@ -62,7 +62,7 @@ public class AuthController {
         this.mapper = mapper;
     }
 
-    public record SendCodeRequest(String email) {}
+    public record SendCodeRequest(String email, String nomEntreprise) {}
     public record VerifyCodeRequest(String email, String code) {}
     public record LoginRequest(String email, String password) {}
     public record ResetPasswordRequest(String email, String code, String newPassword) {}
@@ -104,6 +104,18 @@ public class AuthController {
     @PostMapping("/send-verification-code")
     public Map<String, Object> sendVerificationCode(@RequestBody SendCodeRequest req, HttpServletRequest httpRequest) {
         rateLimitService.checkRateLimit("otp-email", httpRequest, 6, 600);
+        if (req != null && req.nomEntreprise() != null && !req.nomEntreprise().isBlank()) {
+            String cleanComp = InputValidationUtils.normalizeSpaces(req.nomEntreprise());
+            boolean compExists = entrepriseRepository.findAll().stream()
+                .anyMatch(existing -> existing.getNomEntreprise() != null
+                    && InputValidationUtils.normalizeSpaces(existing.getNomEntreprise()).equalsIgnoreCase(cleanComp));
+            if (compExists) {
+                throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Une entreprise portant le nom « " + cleanComp + " » existe déjà."
+                );
+            }
+        }
         emailVerificationService.sendVerificationCode(req != null ? req.email() : null);
         return Map.of(
             "sent", true,

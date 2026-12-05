@@ -88,20 +88,22 @@ public class EntrepriseController {
         }
         utilisateurRepository.save(u);
 
-        if (req.nomEntreprise() == null || req.nomEntreprise().trim().length() < 2) {
+        String cleanCompanyName = InputValidationUtils.normalizeSpaces(req.nomEntreprise());
+        if (cleanCompanyName == null || cleanCompanyName.length() < 2) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom de l'entreprise doit contenir au moins 2 caractères.");
         }
-        String cleanCompanyName = req.nomEntreprise().trim();
 
         Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId())
             .orElseGet(() -> new Entreprise(u, cleanCompanyName, req.secteur(), req.description(), req.adresse()));
 
         final Long currentId = e.getId();
-        entrepriseRepository.findByNomEntrepriseIgnoreCase(cleanCompanyName).ifPresent(other -> {
-            if (currentId == null || !other.getId().equals(currentId)) {
-                throw new ApiException(HttpStatus.CONFLICT, "Une autre entreprise porte déjà le nom « " + cleanCompanyName + " ».");
-            }
-        });
+        boolean duplicate = entrepriseRepository.findAll().stream()
+            .filter(other -> currentId == null || !other.getId().equals(currentId))
+            .anyMatch(other -> other.getNomEntreprise() != null
+                && InputValidationUtils.normalizeSpaces(other.getNomEntreprise()).equalsIgnoreCase(cleanCompanyName));
+        if (duplicate) {
+            throw new ApiException(HttpStatus.CONFLICT, "Une autre entreprise porte déjà le nom « " + cleanCompanyName + " ».");
+        }
 
         e.setNomEntreprise(cleanCompanyName);
         e.setSecteur(req.secteur());

@@ -37,4 +37,21 @@ public final class InputValidationUtils {
         }
         return trimmed;
     }
+
+    public static String normalizeSpaces(String raw) {
+        if (raw == null) return null;
+        return raw.trim().replaceAll("\\s+", " ");
+    }
+
+    public static String deduplicateCsvSkills(String raw) {
+        if (raw == null || raw.isBlank()) return raw != null ? raw.trim() : null;
+        java.util.LinkedHashMap<String, String> unique = new java.util.LinkedHashMap<>();
+        for (String part : raw.split("[,;]")) {
+            String cleaned = normalizeSpaces(part);
+            if (cleaned != null && !cleaned.isEmpty()) {
+                unique.putIfAbsent(cleaned.toLowerCase(java.util.Locale.ROOT), cleaned);
+            }
+        }
+        return String.join(", ", unique.values());
+    }
 }

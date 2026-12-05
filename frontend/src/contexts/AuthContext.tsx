@@ -32,7 +32,7 @@ interface AuthContextValue {
   isFirebaseActive: boolean;
   loginWithEmail: (email: string, password: string) => Promise<Utilisateur>;
   registerUser: (payload: RegisterPayload) => Promise<Utilisateur>;
-  sendVerificationCode: (email: string) => Promise<void>;
+  sendVerificationCode: (email: string, nomEntreprise?: string) => Promise<void>;
   verifyEmailCode: (email: string, code: string) => Promise<void>;
   sendResetPassword: (email: string) => Promise<void>;
   refreshProfile: () => Promise<void>;
@@ -132,12 +132,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const sendVerificationCode = async (email: string): Promise<void> => {
+  const sendVerificationCode = async (email: string, nomEntreprise?: string): Promise<void> => {
     const normalized = email.trim().toLowerCase();
     if (!normalized) {
       throw new Error('Veuillez saisir votre adresse e-mail.');
     }
-    await api.post('/api/auth/send-verification-code', { email: normalized }, { requireLiveResponse: true });
+    await api.post(
+      '/api/auth/send-verification-code',
+      { email: normalized, nomEntreprise: nomEntreprise?.trim() || undefined },
+      { requireLiveResponse: true }
+    );
   };
 
   const verifyEmailCode = async (email: string, code: string): Promise<void> => {
