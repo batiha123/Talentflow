@@ -150,21 +150,26 @@ public class EntretienController {
             );
         }
 
+        String resolvedType = req.typeEntretien() != null && !req.typeEntretien().isBlank() ? req.typeEntretien().trim() : "Visioconférence";
+        validateInterviewLinkForType(resolvedType, req.lienOuLieu());
+        checkInterviewTimeOverlap(
+            candApp.getOffre().getEntreprise().getId(),
+            candApp.getCandidat().getId(),
+            req.dateEntretien(),
+            null
+        );
+
         // Automatically move application status to ENTRETIEN if currently waiting/reviewing
         if (candApp.getStatut() == StatutCandidature.EN_ATTENTE || candApp.getStatut() == StatutCandidature.EN_COURS_EXAMEN) {
             candApp.setStatut(StatutCandidature.ENTRETIEN);
             candidatureRepository.save(candApp);
         }
 
-        if (req.lienOuLieu() != null) {
-            validateSafeLienOuLieu(req.lienOuLieu());
-        }
-
         Entretien entretien = new Entretien();
         entretien.setCandidature(candApp);
         entretien.setDateEntretien(req.dateEntretien());
-        entretien.setTypeEntretien(req.typeEntretien() != null && !req.typeEntretien().isBlank() ? req.typeEntretien().trim() : "Visioconférence");
-        entretien.setLienOuLieu(req.lienOuLieu() != null && !req.lienOuLieu().isBlank() ? req.lienOuLieu().trim() : null);
+        entretien.setTypeEntretien(resolvedType);
+        entretien.setLienOuLieu(req.lienOuLieu().trim());
         entretien.setStatut(StatutEntretien.PLANIFIE);
         entretien.setCommentaire(req.commentaire() != null ? req.commentaire().trim() : null);
 
@@ -202,13 +207,22 @@ public class EntretienController {
             if (!req.dateEntretien().isAfter(LocalDateTime.now())) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "La nouvelle date de l'entretien doit être dans le futur.");
             }
+            checkInterviewTimeOverlap(
+                entretien.getCandidature().getOffre().getEntreprise().getId(),
+                entretien.getCandidature().getCandidat().getId(),
+                req.dateEntretien(),
+                entretien.getId()
+            );
             entretien.setDateEntretien(req.dateEntretien());
         }
+        String effectiveType = (req.typeEntretien() != null && !req.typeEntretien().isBlank())
+            ? req.typeEntretien().trim()
+            : entretien.getTypeEntretien();
         if (req.typeEntretien() != null && !req.typeEntretien().isBlank()) {
-            entretien.setTypeEntretien(req.typeEntretien().trim());
+            entretien.setTypeEntretien(effectiveType);
         }
         if (req.lienOuLieu() != null) {
-            validateSafeLienOuLieu(req.lienOuLieu());
+            validateInterviewLinkForType(effectiveType, req.lienOuLieu());
             entretien.setLienOuLieu(req.lienOuLieu().trim());
         }
         if (req.statut() != null) {
@@ -227,11 +241,46 @@ public class EntretienController {
         return mapper.toEntretienDTO(entretien);
     }
 
-    private static void validateSafeLienOuLieu(String raw) {
-        if (raw == null) return;
-        String lower = raw.trim().toLowerCase(Locale.ROOT);
+    private static void validateInterviewLinkForType(String typeEntretien, String raw) {
+        if (raw == null || raw.isBlank()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le lien de visioconférence, l'adresse ou le numéro de téléphone est obligatoire.");
+        }
+        String trimmed = raw.trim();
+        String lower = trimmed.toLowerCase(Locale.ROOT);
         if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("vbscript:")) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Lien de réunion non autorisé (protocole dangereux).");
+        }
+        String typeLower = typeEntretien != null ? typeEntretien.toLowerCase(Locale.ROOT) : "";
+        boolean isVideo = typeLower.contains("visio") || typeLower.contains("vidéo") || typeLower.contains("video");
+        if (isVideo && !(lower.startsWith("http://") || lower.startsWith("https://"))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Un entretien en visioconférence nécessite un lien valide commençant par https:// ou http://.");
+        }
+    }
+
+    private void checkInterviewTimeOverlap(Long entrepriseId, Long candidatId, LocalDateTime targetTime, Long excludeInterviewId) {
+        LocalDateTime windowStart = targetTime.minusMinutes(29);
+        LocalDateTime windowEnd = targetTime.plusMinutes(29);
+
+        boolean companyConflict = entretienRepository.findByCandidatureOffreEntrepriseIdOrderByDateEntretienAsc(entrepriseId).stream()
+            .filter(e -> e.getStatut() == StatutEntretien.PLANIFIE)
+            .filter(e -> excludeInterviewId == null || !e.getId().equals(excludeInterviewId))
+            .anyMatch(e -> !e.getDateEntretien().isBefore(windowStart) && !e.getDateEntretien().isAfter(windowEnd));
+        if (companyConflict) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Créneau indisponible : votre entreprise a déjà un entretien planifié dans un intervalle de 30 minutes autour de cet horaire."
+            );
+        }
+
+        boolean candidateConflict = entretienRepository.findByCandidatureCandidatIdOrderByDateEntretienAsc(candidatId).stream()
+            .filter(e -> e.getStatut() == StatutEntretien.PLANIFIE)
+            .filter(e -> excludeInterviewId == null || !e.getId().equals(excludeInterviewId))
+            .anyMatch(e -> !e.getDateEntretien().isBefore(windowStart) && !e.getDateEntretien().isAfter(windowEnd));
+        if (candidateConflict) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Créneau indisponible : ce candidat a déjà un autre entretien planifié dans un intervalle de 30 minutes autour de cet horaire."
+            );
         }
     }
 

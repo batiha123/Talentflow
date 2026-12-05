@@ -63,8 +63,11 @@ public class CandidatController {
             throw new ApiException(HttpStatus.FORBIDDEN, "Seul un candidat peut modifier ce profil.");
         }
 
-        u.setNom(req.nom());
-        u.setTelephone(req.telephone());
+        if (req.nom() == null || req.nom().trim().length() < 2) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom doit contenir au moins 2 caractères.");
+        }
+        u.setNom(req.nom().trim());
+        u.setTelephone(req.telephone() != null ? req.telephone().trim() : null);
         utilisateurRepository.save(u);
 
         Candidat c = candidatRepository.findByUtilisateurId(u.getId())

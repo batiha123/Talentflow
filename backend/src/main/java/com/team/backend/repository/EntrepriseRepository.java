@@ -8,4 +8,5 @@ import java.util.Optional;
 public interface EntrepriseRepository extends JpaRepository<Entreprise, Long> {
     Optional<Entreprise> findByUtilisateurId(Long utilisateurId);
     Optional<Entreprise> findByUtilisateurFirebaseUid(String firebaseUid);
+    Optional<Entreprise> findByNomEntrepriseIgnoreCase(String nomEntreprise);
 }

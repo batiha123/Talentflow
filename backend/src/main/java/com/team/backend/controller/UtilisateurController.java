@@ -124,8 +124,13 @@ public class UtilisateurController {
             ? RoleUtilisateur.ENTREPRISE
             : RoleUtilisateur.CANDIDAT;
 
-        if (assignedRole == RoleUtilisateur.ENTREPRISE && (req.nomEntreprise() == null || req.nomEntreprise().isBlank())) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom de l'entreprise est obligatoire.");
+        if (assignedRole == RoleUtilisateur.ENTREPRISE) {
+            if (req.nomEntreprise() == null || req.nomEntreprise().trim().length() < 2) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom de l'entreprise est obligatoire (minimum 2 caractères).");
+            }
+            if (entrepriseRepository.findByNomEntrepriseIgnoreCase(req.nomEntreprise().trim()).isPresent()) {
+                throw new ApiException(HttpStatus.CONFLICT, "Une entreprise portant le nom « " + req.nomEntreprise().trim() + " » existe déjà.");
+            }
         }
 
         Utilisateur u = new Utilisateur(

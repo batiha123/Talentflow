@@ -111,12 +111,32 @@ public class FavoriEtRechercheController {
     @ResponseStatus(HttpStatus.CREATED)
     public RechercheDTO saveRecherche(@RequestBody RechercheDTO.CreateRequest req) {
         Candidat c = getCurrentCandidat();
+        String motCle = req.motCle() != null ? req.motCle().trim() : "";
+        String localisation = req.localisation() != null ? req.localisation().trim() : "";
+        String typeContrat = req.typeContrat() != null ? req.typeContrat().trim() : "";
+        String categorie = req.categorie() != null ? req.categorie().trim() : "";
+
+        if (motCle.isEmpty() && localisation.isEmpty() && typeContrat.isEmpty() && categorie.isEmpty()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Veuillez renseigner au moins un critère de recherche avant de sauvegarder.");
+        }
+
+        boolean duplicate = rechercheRepository.findByCandidatIdOrderByDateRechercheDesc(c.getId()).stream()
+            .anyMatch(existing ->
+                norm(existing.getMotCle()).equalsIgnoreCase(motCle) &&
+                norm(existing.getLocalisation()).equalsIgnoreCase(localisation) &&
+                norm(existing.getTypeContrat()).equalsIgnoreCase(typeContrat) &&
+                norm(existing.getCategorie()).equalsIgnoreCase(categorie)
+            );
+        if (duplicate) {
+            throw new ApiException(HttpStatus.CONFLICT, "Cette recherche sauvegardée existe déjà dans votre liste.");
+        }
+
         Recherche r = new Recherche();
         r.setCandidat(c);
-        r.setMotCle(req.motCle());
-        r.setLocalisation(req.localisation());
-        r.setTypeContrat(req.typeContrat());
-        r.setCategorie(req.categorie());
+        r.setMotCle(motCle.isEmpty() ? null : motCle);
+        r.setLocalisation(localisation.isEmpty() ? null : localisation);
+        r.setTypeContrat(typeContrat.isEmpty() ? null : typeContrat);
+        r.setCategorie(categorie.isEmpty() ? null : categorie);
         r.setDateRecherche(LocalDateTime.now());
         r = rechercheRepository.save(r);
 
@@ -129,6 +149,10 @@ public class FavoriEtRechercheController {
             r.getCategorie(),
             r.getDateRecherche()
         );
+    }
+
+    private static String norm(String s) {
+        return s == null ? "" : s.trim();
     }
 
     @DeleteMapping("/recherches/{id}")

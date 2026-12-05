@@ -203,6 +203,13 @@ public class OffreController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Statut d'offre invalide.");
         }
 
+        if (newStatut == StatutOffre.BROUILLON && candidatureRepository.countByOffreId(o.getId()) > 0) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Impossible de repasser en brouillon une offre qui possède déjà des candidatures. Clôturez-la (statut Clôturée) à la place."
+            );
+        }
+
         if (newStatut == StatutOffre.ACTIVE && o.getDateExpiration() != null && o.getDateExpiration().isBefore(LocalDate.now())) {
             throw new ApiException(
                 HttpStatus.BAD_REQUEST,
@@ -258,14 +265,22 @@ public class OffreController {
         }
 
         // Salary checks
-        if (req.salaire() != null && req.salaire().compareTo(BigDecimal.ZERO) < 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Le salaire minimum ne peut pas être négatif.");
+        if (req.salaire() != null && req.salaire().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le salaire minimum doit être strictement supérieur à 0.");
         }
-        if (req.salaireMax() != null && req.salaireMax().compareTo(BigDecimal.ZERO) < 0) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Le salaire maximum ne peut pas être négatif.");
+        if (req.salaireMax() != null && req.salaireMax().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le salaire maximum doit être strictement supérieur à 0.");
         }
         if (req.salaire() != null && req.salaireMax() != null && req.salaireMax().compareTo(req.salaire()) < 0) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le salaire maximum doit être supérieur ou égal au salaire minimum.");
+        }
+
+        // Prevent switching an offer with existing candidatures back to BROUILLON
+        if (excludeOfferId != null && req.statut() == StatutOffre.BROUILLON && candidatureRepository.countByOffreId(excludeOfferId) > 0) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Impossible de repasser en brouillon une offre qui possède déjà des candidatures. Clôturez-la à la place."
+            );
         }
 
         // Expiration date cannot be in the past

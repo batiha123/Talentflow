@@ -87,10 +87,22 @@ public class EntrepriseController {
         }
         utilisateurRepository.save(u);
 
-        Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId())
-            .orElseGet(() -> new Entreprise(u, req.nomEntreprise(), req.secteur(), req.description(), req.adresse()));
+        if (req.nomEntreprise() == null || req.nomEntreprise().trim().length() < 2) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom de l'entreprise doit contenir au moins 2 caractères.");
+        }
+        String cleanCompanyName = req.nomEntreprise().trim();
 
-        e.setNomEntreprise(req.nomEntreprise());
+        Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId())
+            .orElseGet(() -> new Entreprise(u, cleanCompanyName, req.secteur(), req.description(), req.adresse()));
+
+        final Long currentId = e.getId();
+        entrepriseRepository.findByNomEntrepriseIgnoreCase(cleanCompanyName).ifPresent(other -> {
+            if (currentId == null || !other.getId().equals(currentId)) {
+                throw new ApiException(HttpStatus.CONFLICT, "Une autre entreprise porte déjà le nom « " + cleanCompanyName + " ».");
+            }
+        });
+
+        e.setNomEntreprise(cleanCompanyName);
         e.setSecteur(req.secteur());
         e.setDescription(req.description());
         e.setAdresse(req.adresse());

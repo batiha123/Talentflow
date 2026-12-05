@@ -94,6 +94,10 @@ public class TestEtEvaluationService {
         String titre = req.titre() != null && !req.titre().isBlank()
             ? req.titre().trim()
             : (offre != null ? "Test Technique - " + offre.getTitre() : "Test Technique QCM");
+        if (titre.length() < 3) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le titre du test technique doit contenir au moins 3 caractères.");
+        }
+        checkDuplicateTestTitle(titre, ent, null);
 
         TestTechnique t = new TestTechnique();
         t.setEntreprise(ent);
@@ -272,7 +276,15 @@ public class TestEtEvaluationService {
             );
         }
 
-        if (req.titre() != null && !req.titre().isBlank()) t.setTitre(req.titre().trim());
+        if (req.titre() != null && !req.titre().isBlank()) {
+            String newTitre = req.titre().trim();
+            if (newTitre.length() < 3) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Le titre du test technique doit contenir au moins 3 caractères.");
+            }
+            Entreprise owner = t.getEntreprise() != null ? t.getEntreprise() : (t.getOffre() != null ? t.getOffre().getEntreprise() : null);
+            checkDuplicateTestTitle(newTitre, owner, t.getId());
+            t.setTitre(newTitre);
+        }
         if (req.description() != null) t.setDescription(req.description().trim());
         if (req.dureeMinutes() != null) {
             if (req.dureeMinutes() < 1 || req.dureeMinutes() > 240) {
@@ -434,14 +446,45 @@ public class TestEtEvaluationService {
         }
     }
 
+    private void checkDuplicateTestTitle(String rawTitle, Entreprise entreprise, Long excludeTestId) {
+        if (rawTitle == null || entreprise == null) return;
+        String norm = rawTitle.trim().replaceAll("\\s+", " ");
+        boolean exists = testRepository.findAllByEntrepriseId(entreprise.getId()).stream()
+            .filter(existing -> excludeTestId == null || !existing.getId().equals(excludeTestId))
+            .anyMatch(existing -> existing.getTitre() != null
+                && existing.getTitre().trim().replaceAll("\\s+", " ").equalsIgnoreCase(norm));
+        if (exists) {
+            throw new ApiException(
+                HttpStatus.CONFLICT,
+                "Un test technique intitulé « " + norm + " » existe déjà dans votre bibliothèque."
+            );
+        }
+    }
+
     private void validateQuestions(List<QuestionDTO> questions) {
+        Set<String> seenQuestions = new HashSet<>();
         for (int i = 0; i < questions.size(); i++) {
             QuestionDTO q = questions.get(i);
             if (q.question() == null || q.question().isBlank()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " ne peut pas être vide.");
             }
+            String normQ = q.question().trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+            if (!seenQuestions.add(normQ)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " est en doublon avec une autre question du test.");
+            }
             if (q.options() == null || q.options().size() < 2) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " doit proposer au moins 2 choix.");
+            }
+            Set<String> seenOpts = new HashSet<>();
+            for (int j = 0; j < q.options().size(); j++) {
+                String opt = q.options().get(j);
+                if (opt == null || opt.isBlank()) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Le choix #" + (j + 1) + " de la question #" + (i + 1) + " ne peut pas être vide.");
+                }
+                String normOpt = opt.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+                if (!seenOpts.add(normOpt)) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " contient deux choix identiques (« " + opt.trim() + " »).");
+                }
             }
             if (q.bonneReponse() < 0 || q.bonneReponse() >= q.options().size()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "La bonne réponse de la question #" + (i + 1) + " est invalide.");
