@@ -1743,72 +1743,106 @@ export const CompanyDashboard: React.FC = () => {
                             </td>
                             <td>
                               <strong>{ent.typeEntretien || 'Visioconférence'}</strong>
-                              <div style={{ marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                {mode === 'video' && hasUrl && ent.statut === 'PLANIFIE' && (
-                                  <a
-                                    href={ent.lienOuLieu}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="theme-btn btn-style-one"
-                                    style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
-                                  >
-                                    <i className="la la-video" style={{ marginRight: '4px' }}></i>
-                                    Rejoindre ↗
-                                  </a>
-                                )}
-                                {mode === 'onsite' && ent.lienOuLieu && (
-                                  <a
-                                    href={getGoogleMapsUrl(ent.lienOuLieu)}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="theme-btn btn-style-three"
-                                    style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
-                                  >
-                                    📍 Google Maps ↗
-                                  </a>
-                                )}
-                                {mode === 'phone' && ent.lienOuLieu && (
-                                  <a
-                                    href={`tel:${ent.lienOuLieu}`}
-                                    className="theme-btn btn-style-three"
-                                    style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
-                                  >
-                                    📞 {ent.lienOuLieu}
-                                  </a>
-                                )}
-                                {ent.lienOuLieu && (
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      navigator.clipboard.writeText(ent.lienOuLieu || '');
-                                      toast.success('Copié dans le presse-papier !');
+                              {ent.statut === 'PLANIFIE' ? (
+                                <>
+                                  <div style={{ marginTop: '6px', display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                    {mode === 'video' && hasUrl && (
+                                      <a
+                                        href={ent.lienOuLieu}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="theme-btn btn-style-one"
+                                        style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
+                                      >
+                                        <i className="la la-video" style={{ marginRight: '4px' }}></i>
+                                        Rejoindre ↗
+                                      </a>
+                                    )}
+                                    {mode === 'onsite' && ent.lienOuLieu && (
+                                      <a
+                                        href={getGoogleMapsUrl(ent.lienOuLieu)}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="theme-btn btn-style-three"
+                                        style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
+                                      >
+                                        📍 Google Maps ↗
+                                      </a>
+                                    )}
+                                    {mode === 'phone' && ent.lienOuLieu && (
+                                      <a
+                                        href={`tel:${ent.lienOuLieu}`}
+                                        className="theme-btn btn-style-three"
+                                        style={{ padding: '4px 10px', fontSize: '11px', textDecoration: 'none' }}
+                                      >
+                                        📞 {ent.lienOuLieu}
+                                      </a>
+                                    )}
+                                    {ent.lienOuLieu && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          navigator.clipboard.writeText(ent.lienOuLieu || '');
+                                          toast.success('Copié dans le presse-papier !');
+                                        }}
+                                        className="theme-btn btn-style-three"
+                                        style={{ padding: '4px 10px', fontSize: '11px', cursor: 'pointer', border: 'none' }}
+                                      >
+                                        📋 Copier
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => downloadInterviewIcs(ent)}
+                                      className="theme-btn btn-style-three"
+                                      style={{ padding: '4px 10px', fontSize: '11px', cursor: 'pointer', border: 'none' }}
+                                      title="Ajouter à Google Calendar / Outlook (.ics)"
+                                    >
+                                      📅 .ics
+                                    </button>
+                                  </div>
+                                  {ent.lienOuLieu && mode !== 'phone' && (
+                                    <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px', wordBreak: 'break-all' }}>
+                                      {hasUrl ? (
+                                        <a href={ent.lienOuLieu} target="_blank" rel="noreferrer" style={{ color: '#1967d2' }}>
+                                          {ent.lienOuLieu}
+                                        </a>
+                                      ) : (
+                                        <span>📍 {ent.lienOuLieu}</span>
+                                      )}
+                                    </div>
+                                  )}
+                                </>
+                              ) : (
+                                <div style={{ marginTop: '6px' }}>
+                                  <span
+                                    style={{
+                                      display: 'inline-block',
+                                      padding: '3px 8px',
+                                      borderRadius: '6px',
+                                      background: '#f1f5f9',
+                                      color: '#64748b',
+                                      fontSize: '11px',
+                                      fontWeight: 600,
                                     }}
-                                    className="theme-btn btn-style-three"
-                                    style={{ padding: '4px 10px', fontSize: '11px', cursor: 'pointer', border: 'none' }}
                                   >
-                                    📋 Copier
-                                  </button>
-                                )}
-                                {ent.statut === 'PLANIFIE' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => downloadInterviewIcs(ent)}
-                                    className="theme-btn btn-style-three"
-                                    style={{ padding: '4px 10px', fontSize: '11px', cursor: 'pointer', border: 'none' }}
-                                    title="Ajouter à Google Calendar / Outlook (.ics)"
-                                  >
-                                    📅 .ics
-                                  </button>
-                                )}
-                              </div>
-                              {ent.lienOuLieu && mode !== 'phone' && (
-                                <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px', wordBreak: 'break-all' }}>
-                                  {hasUrl ? (
-                                    <a href={ent.lienOuLieu} target="_blank" rel="noreferrer" style={{ color: '#1967d2' }}>
+                                    {ent.statut === 'TERMINE'
+                                      ? '🔒 Entretien terminé — lien désactivé'
+                                      : '🚫 Entretien annulé — lien désactivé'}
+                                  </span>
+                                  {ent.lienOuLieu && (
+                                    <div
+                                      style={{
+                                        fontSize: '11px',
+                                        color: '#94a3b8',
+                                        marginTop: '4px',
+                                        wordBreak: 'break-all',
+                                        textDecoration: 'line-through',
+                                        userSelect: 'none',
+                                      }}
+                                    >
                                       {ent.lienOuLieu}
-                                    </a>
-                                  ) : (
-                                    <span>📍 {ent.lienOuLieu}</span>
+                                    </div>
                                   )}
                                 </div>
                               )}

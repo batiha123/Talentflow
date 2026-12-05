@@ -1172,8 +1172,8 @@ export const CandidateDashboard: React.FC = () => {
                       {ent.lienOuLieu && (
                         <div
                           style={{
-                            background: '#eff6ff',
-                            border: '1px solid #bfdbfe',
+                            background: isActiveInterview ? '#eff6ff' : '#f8fafc',
+                            border: `1px solid ${isActiveInterview ? '#bfdbfe' : '#e2e8f0'}`,
                             borderRadius: '10px',
                             padding: '12px 16px',
                             marginTop: '10px',
@@ -1185,14 +1185,25 @@ export const CandidateDashboard: React.FC = () => {
                           }}
                         >
                           <div style={{ flex: 1, minWidth: '180px' }}>
-                            <div style={{ fontSize: '11px', textTransform: 'uppercase', fontWeight: 700, color: '#1d4ed8' }}>
-                              {mode === 'video'
+                            <div
+                              style={{
+                                fontSize: '11px',
+                                textTransform: 'uppercase',
+                                fontWeight: 700,
+                                color: isActiveInterview ? '#1d4ed8' : '#64748b',
+                              }}
+                            >
+                              {!isActiveInterview
+                                ? ent.statut === 'TERMINE'
+                                  ? '🔒 Entretien terminé — lien désactivé'
+                                  : '🚫 Entretien annulé — lien désactivé'
+                                : mode === 'video'
                                 ? '🔗 Lien de visioconférence'
                                 : mode === 'onsite'
                                 ? '📍 Adresse du rendez-vous'
                                 : '📞 Numéro de téléphone'}
                             </div>
-                            {hasUrl ? (
+                            {isActiveInterview && hasUrl ? (
                               <a
                                 href={ent.lienOuLieu}
                                 target="_blank"
@@ -1202,30 +1213,41 @@ export const CandidateDashboard: React.FC = () => {
                                 {ent.lienOuLieu}
                               </a>
                             ) : (
-                              <span style={{ color: '#1e293b', fontWeight: 600, fontSize: '13px' }}>
+                              <span
+                                style={{
+                                  color: isActiveInterview ? '#1e293b' : '#94a3b8',
+                                  fontWeight: 600,
+                                  fontSize: '13px',
+                                  wordBreak: 'break-all',
+                                  textDecoration: isActiveInterview ? 'none' : 'line-through',
+                                  userSelect: isActiveInterview ? 'auto' : 'none',
+                                }}
+                              >
                                 {ent.lienOuLieu}
                               </span>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText(ent.lienOuLieu || '');
-                              toast.success('Copié dans le presse-papier !');
-                            }}
-                            style={{
-                              background: '#ffffff',
-                              border: '1px solid #93c5fd',
-                              color: '#1d4ed8',
-                              padding: '4px 10px',
-                              borderRadius: '6px',
-                              fontSize: '12px',
-                              cursor: 'pointer',
-                              fontWeight: 600,
-                            }}
-                          >
-                            Copier
-                          </button>
+                          {isActiveInterview && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard.writeText(ent.lienOuLieu || '');
+                                toast.success('Copié dans le presse-papier !');
+                              }}
+                              style={{
+                                background: '#ffffff',
+                                border: '1px solid #93c5fd',
+                                color: '#1d4ed8',
+                                padding: '4px 10px',
+                                borderRadius: '6px',
+                                fontSize: '12px',
+                                cursor: 'pointer',
+                                fontWeight: 600,
+                              }}
+                            >
+                              Copier
+                            </button>
+                          )}
                         </div>
                       )}
 
