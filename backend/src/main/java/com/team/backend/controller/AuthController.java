@@ -14,7 +14,9 @@ import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.OffreRepository;
 import com.team.backend.repository.UtilisateurRepository;
 import com.team.backend.security.JwtTokenService;
+import com.team.backend.security.RateLimitService;
 import com.team.backend.service.EmailVerificationService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,6 +36,7 @@ public class AuthController {
     private final OffreRepository offreRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenService jwtTokenService;
+    private final RateLimitService rateLimitService;
     private final DtoMapper mapper;
 
     public AuthController(
@@ -44,6 +47,7 @@ public class AuthController {
         OffreRepository offreRepository,
         PasswordEncoder passwordEncoder,
         JwtTokenService jwtTokenService,
+        RateLimitService rateLimitService,
         DtoMapper mapper
     ) {
         this.emailVerificationService = emailVerificationService;
@@ -53,6 +57,7 @@ public class AuthController {
         this.offreRepository = offreRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtTokenService = jwtTokenService;
+        this.rateLimitService = rateLimitService;
         this.mapper = mapper;
     }
 
@@ -62,7 +67,8 @@ public class AuthController {
     public record ResetPasswordRequest(String email, String code, String newPassword) {}
 
     @PostMapping("/forgot-password")
-    public Map<String, Object> forgotPassword(@RequestBody SendCodeRequest req) {
+    public Map<String, Object> forgotPassword(@RequestBody SendCodeRequest req, HttpServletRequest httpRequest) {
+        rateLimitService.checkRateLimit("otp-email", httpRequest, 6, 600);
         emailVerificationService.sendPasswordResetCode(req != null ? req.email() : null);
         return Map.of(
             "sent", true,
@@ -97,7 +103,8 @@ public class AuthController {
     }
 
     @PostMapping("/send-verification-code")
-    public Map<String, Object> sendVerificationCode(@RequestBody SendCodeRequest req) {
+    public Map<String, Object> sendVerificationCode(@RequestBody SendCodeRequest req, HttpServletRequest httpRequest) {
+        rateLimitService.checkRateLimit("otp-email", httpRequest, 6, 600);
         emailVerificationService.sendVerificationCode(req != null ? req.email() : null);
         return Map.of(
             "sent", true,
@@ -119,7 +126,8 @@ public class AuthController {
 
     @PostMapping("/login")
     @Transactional(readOnly = true)
-    public Map<String, Object> login(@RequestBody LoginRequest req) {
+    public Map<String, Object> login(@RequestBody LoginRequest req, HttpServletRequest httpRequest) {
+        rateLimitService.checkRateLimit("auth-login", httpRequest, 15, 300);
         if (req == null || req.email() == null || req.email().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Veuillez saisir votre adresse e-mail.");
         }

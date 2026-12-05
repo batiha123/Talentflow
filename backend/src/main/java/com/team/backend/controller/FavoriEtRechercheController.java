@@ -120,7 +120,11 @@ public class FavoriEtRechercheController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Veuillez renseigner au moins un critère de recherche avant de sauvegarder.");
         }
 
-        boolean duplicate = rechercheRepository.findByCandidatIdOrderByDateRechercheDesc(c.getId()).stream()
+        List<Recherche> existingSearches = rechercheRepository.findByCandidatIdOrderByDateRechercheDesc(c.getId());
+        if (existingSearches.size() >= 30) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Limite atteinte : vous pouvez enregistrer au maximum 30 recherches.");
+        }
+        boolean duplicate = existingSearches.stream()
             .anyMatch(existing ->
                 norm(existing.getMotCle()).equalsIgnoreCase(motCle) &&
                 norm(existing.getLocalisation()).equalsIgnoreCase(localisation) &&

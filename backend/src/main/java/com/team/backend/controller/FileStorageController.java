@@ -8,7 +8,9 @@ import com.team.backend.exception.ApiException;
 import com.team.backend.repository.CandidatRepository;
 import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.UploadedFileRepository;
+import com.team.backend.security.RateLimitService;
 import com.team.backend.security.SecurityUtils;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
@@ -64,13 +66,15 @@ public class FileStorageController {
     private final EntrepriseRepository entrepriseRepository;
     private final UploadedFileRepository uploadedFileRepository;
     private final SecurityUtils securityUtils;
+    private final RateLimitService rateLimitService;
 
     public FileStorageController(
         @Value("${talentflow.storage.upload-dir:uploads}") String uploadDir,
         CandidatRepository candidatRepository,
         EntrepriseRepository entrepriseRepository,
         UploadedFileRepository uploadedFileRepository,
-        SecurityUtils securityUtils
+        SecurityUtils securityUtils,
+        RateLimitService rateLimitService
     ) throws IOException {
         this.uploadRoot = Paths.get(uploadDir).toAbsolutePath().normalize();
         Files.createDirectories(this.uploadRoot.resolve("cv"));
@@ -80,14 +84,17 @@ public class FileStorageController {
         this.entrepriseRepository = entrepriseRepository;
         this.uploadedFileRepository = uploadedFileRepository;
         this.securityUtils = securityUtils;
+        this.rateLimitService = rateLimitService;
     }
 
     @PostMapping("/upload")
     @Transactional
     public Map<String, String> uploadFile(
         @RequestParam("file") MultipartFile file,
-        @RequestParam(value = "type", defaultValue = "cv") String type
+        @RequestParam(value = "type", defaultValue = "cv") String type,
+        HttpServletRequest httpRequest
     ) throws IOException {
+        rateLimitService.checkRateLimit("file-upload-auth", httpRequest, 30, 600);
         Utilisateur u = securityUtils.getCurrentUtilisateur();
 
         if (file.isEmpty()) {
@@ -162,8 +169,10 @@ public class FileStorageController {
     @Transactional
     public Map<String, String> uploadPublicFile(
         @RequestParam("file") MultipartFile file,
-        @RequestParam(value = "type", defaultValue = "logo") String type
+        @RequestParam(value = "type", defaultValue = "logo") String type,
+        HttpServletRequest httpRequest
     ) throws IOException {
+        rateLimitService.checkRateLimit("file-upload-public", httpRequest, 10, 600);
         if (file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le fichier téléchargé est vide.");
         }

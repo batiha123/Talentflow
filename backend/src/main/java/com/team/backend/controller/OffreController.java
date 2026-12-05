@@ -251,14 +251,20 @@ public class OffreController {
     }
 
     private void validateOfferBusinessRules(OffreDTO.SaveRequest req, Entreprise entreprise, Long excludeOfferId) {
-        if (req.titre() == null || req.titre().trim().length() < 3) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Le titre du poste doit contenir au moins 3 caractères.");
+        if (req.titre() == null || req.titre().trim().length() < 3 || req.titre().trim().length() > 150) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le titre du poste doit contenir entre 3 et 150 caractères.");
         }
-        if (req.description() == null || req.description().trim().length() < 10) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "La description du poste doit contenir au moins 10 caractères.");
+        if (req.description() == null || req.description().trim().length() < 10 || req.description().trim().length() > 5000) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La description du poste doit contenir entre 10 et 5000 caractères.");
         }
-        if (req.localisation() == null || req.localisation().trim().isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "La localisation est obligatoire.");
+        if (req.localisation() == null || req.localisation().trim().isEmpty() || req.localisation().trim().length() > 120) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La localisation est obligatoire (max 120 caractères).");
+        }
+        if (req.competencesRequises() != null && req.competencesRequises().trim().length() > 500) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La liste des compétences ne peut pas dépasser 500 caractères.");
+        }
+        if (excludeOfferId == null && entreprise != null && offreRepository.countByEntrepriseIdAndStatut(entreprise.getId(), StatutOffre.ACTIVE) >= 50) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Limite atteinte : vous ne pouvez pas avoir plus de 50 offres actives simultanément.");
         }
         if (req.typeContrat() == null || req.typeContrat().trim().isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le type de contrat est obligatoire.");
@@ -283,9 +289,12 @@ public class OffreController {
             );
         }
 
-        // Expiration date cannot be in the past
+        // Expiration date cannot be in the past or more than 2 years in the future
         if (req.dateExpiration() != null && req.dateExpiration().isBefore(LocalDate.now())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "La date d'expiration de l'offre ne peut pas être dans le passé.");
+        }
+        if (req.dateExpiration() != null && req.dateExpiration().isAfter(LocalDate.now().plusYears(2))) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La date d'expiration ne peut pas dépasser 2 ans.");
         }
 
         // Prevent duplicate job titles for the same company (on both create & edit)

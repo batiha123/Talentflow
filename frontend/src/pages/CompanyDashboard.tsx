@@ -91,6 +91,8 @@ export const CompanyDashboard: React.FC = () => {
 
   // Offer Form Modal
   const [showOfferModal, setShowOfferModal] = useState(false);
+  const [savingOffer, setSavingOffer] = useState(false);
+  const [schedulingInterview, setSchedulingInterview] = useState(false);
   const [editingOffer, setEditingOffer] = useState<Offre | null>(null);
   const [offerForm, setOfferForm] = useState({
     titre: '',
@@ -433,6 +435,8 @@ export const CompanyDashboard: React.FC = () => {
 
   const handleSaveOffer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingOffer) return;
+    setSavingOffer(true);
     try {
       // CONTRÔLE ANTI-DOUBLON : Une entreprise ne peut pas avoir deux offres actives/brouillon avec le même titre (création ou modification)
       const titreNormalise = offerForm.titre.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -505,6 +509,8 @@ export const CompanyDashboard: React.FC = () => {
       await loadCompanyData();
     } catch (err: any) {
       toast.error(err, 'Enregistrement de l’offre');
+    } finally {
+      setSavingOffer(false);
     }
   };
 
@@ -555,13 +561,16 @@ export const CompanyDashboard: React.FC = () => {
       );
       await loadCompanyData();
     } catch (err: any) {
-      toast.error(err?.message || 'Impossible de mettre à jour le statut.');
+      toast.error(err?.response?.data?.message || err?.message || 'Impossible de mettre à jour le statut.');
+      // Auto-refresh so stale buttons (e.g. candidate just withdrew RETIREE) disappear immediately
+      await loadCompanyData();
     }
   };
 
   const handleScheduleInterview = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!scheduleTarget) return;
+    if (!scheduleTarget || schedulingInterview) return;
+    setSchedulingInterview(true);
     try {
       const formattedDate =
         interviewForm.dateEntretien.length === 16
@@ -632,7 +641,10 @@ export const CompanyDashboard: React.FC = () => {
         confirmButtonColor: '#1967d2',
       });
     } catch (err: any) {
-      toast.error(err?.message || 'Erreur lors de la planification de l’entretien.');
+      toast.error(err?.response?.data?.message || err?.message || 'Erreur lors de la planification de l’entretien.');
+      await loadCompanyData();
+    } finally {
+      setSchedulingInterview(false);
     }
   };
 

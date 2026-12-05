@@ -150,6 +150,10 @@ public class CandidatureController {
             );
         }
 
+        if (req.lettreMotivation() != null && req.lettreMotivation().trim().length() > 4000) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La lettre de motivation ne peut pas dépasser 4000 caractères.");
+        }
+
         Candidature c = new Candidature();
         c.setCandidat(candidat);
         c.setOffre(offre);
@@ -226,8 +230,14 @@ public class CandidatureController {
 
         validateStatusTransition(c.getStatut(), req.statut(), u.getRole());
 
-        // Strict pipeline: cannot advance to ENTRETIEN or ACCEPTEE if offer is not active or requires an untaken QCM test
+        // Strict pipeline: cannot advance to ENTRETIEN or ACCEPTEE if offer is not active, candidate is deactivated, or QCM is untaken
         if (req.statut() == StatutCandidature.ENTRETIEN || req.statut() == StatutCandidature.ACCEPTEE) {
+            if (c.getCandidat() != null && c.getCandidat().getUtilisateur() != null && !c.getCandidat().getUtilisateur().isActif()) {
+                throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Action impossible : le compte de ce candidat a été désactivé par un administrateur."
+                );
+            }
             Offre offre = c.getOffre();
             if (offre.getStatut() != StatutOffre.ACTIVE) {
                 throw new ApiException(

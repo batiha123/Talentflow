@@ -462,11 +462,17 @@ public class TestEtEvaluationService {
     }
 
     private void validateQuestions(List<QuestionDTO> questions) {
+        if (questions.size() > 50) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Un test technique ne peut pas dépasser 50 questions.");
+        }
         Set<String> seenQuestions = new HashSet<>();
         for (int i = 0; i < questions.size(); i++) {
             QuestionDTO q = questions.get(i);
             if (q.question() == null || q.question().isBlank()) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " ne peut pas être vide.");
+            }
+            if (q.question().trim().length() > 500) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " ne peut pas dépasser 500 caractères.");
             }
             String normQ = q.question().trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
             if (!seenQuestions.add(normQ)) {
@@ -475,11 +481,17 @@ public class TestEtEvaluationService {
             if (q.options() == null || q.options().size() < 2) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " doit proposer au moins 2 choix.");
             }
+            if (q.options().size() > 8) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "La question #" + (i + 1) + " ne peut pas dépasser 8 choix.");
+            }
             Set<String> seenOpts = new HashSet<>();
             for (int j = 0; j < q.options().size(); j++) {
                 String opt = q.options().get(j);
                 if (opt == null || opt.isBlank()) {
                     throw new ApiException(HttpStatus.BAD_REQUEST, "Le choix #" + (j + 1) + " de la question #" + (i + 1) + " ne peut pas être vide.");
+                }
+                if (opt.trim().length() > 250) {
+                    throw new ApiException(HttpStatus.BAD_REQUEST, "Le choix #" + (j + 1) + " de la question #" + (i + 1) + " ne peut pas dépasser 250 caractères.");
                 }
                 String normOpt = opt.trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
                 if (!seenOpts.add(normOpt)) {

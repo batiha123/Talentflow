@@ -101,11 +101,26 @@ public class EntretienController {
             throw new ApiException(HttpStatus.FORBIDDEN, "Seule une entreprise peut planifier un entretien.");
         }
 
-        // Reject past dates
+        // Reject past dates or dates more than 1 year in the future
         if (req.dateEntretien() == null || !req.dateEntretien().isAfter(LocalDateTime.now())) {
             throw new ApiException(
                 HttpStatus.BAD_REQUEST,
                 "La date et l'heure de l'entretien doivent être dans le futur."
+            );
+        }
+        if (req.dateEntretien().isAfter(LocalDateTime.now().plusYears(1))) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "La date de l'entretien ne peut pas dépasser 1 an."
+            );
+        }
+        if (req.commentaire() != null && req.commentaire().trim().length() > 1000) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le commentaire ne peut pas dépasser 1000 caractères.");
+        }
+        if (candApp.getCandidat() != null && candApp.getCandidat().getUtilisateur() != null && !candApp.getCandidat().getUtilisateur().isActif()) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Impossible de planifier un entretien : le compte de ce candidat a été désactivé."
             );
         }
 
@@ -207,6 +222,9 @@ public class EntretienController {
             if (!req.dateEntretien().isAfter(LocalDateTime.now())) {
                 throw new ApiException(HttpStatus.BAD_REQUEST, "La nouvelle date de l'entretien doit être dans le futur.");
             }
+            if (req.dateEntretien().isAfter(LocalDateTime.now().plusYears(1))) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "La nouvelle date de l'entretien ne peut pas dépasser 1 an.");
+            }
             checkInterviewTimeOverlap(
                 entretien.getCandidature().getOffre().getEntreprise().getId(),
                 entretien.getCandidature().getCandidat().getId(),
@@ -246,6 +264,9 @@ public class EntretienController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le lien de visioconférence, l'adresse ou le numéro de téléphone est obligatoire.");
         }
         String trimmed = raw.trim();
+        if (trimmed.length() > 500) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Le lien ou lieu de l'entretien ne peut pas dépasser 500 caractères.");
+        }
         String lower = trimmed.toLowerCase(Locale.ROOT);
         if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("vbscript:")) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Lien de réunion non autorisé (protocole dangereux).");
