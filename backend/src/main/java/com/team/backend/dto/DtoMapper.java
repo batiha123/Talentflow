@@ -132,6 +132,7 @@ public class DtoMapper {
             cand != null ? cand.getExperience() : null,
             cand != null ? cand.getFormation() : null,
             effectiveCv,
+            cand != null ? cand.getPhotoUrl() : null,
             offre != null ? offre.getId() : null,
             offre != null ? offre.getTitre() : null,
             offre != null ? offre.getLocalisation() : null,

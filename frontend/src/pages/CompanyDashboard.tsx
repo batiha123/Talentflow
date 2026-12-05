@@ -19,7 +19,7 @@ import { useAuth } from '../contexts/AuthContext';
 import api, { resolveFileUrl } from '../services/api';
 import { Candidature, Entretien, Offre, StatutCandidature, TestTechnique, PassageTest, QuestionDTO, PassageDetailDTO } from '../types';
 import { DashboardLayout } from '../layouts/MainLayouts';
-import { KpiCard, StatusBadge, formatSalaryRange } from '../components/SharedComponents';
+import { KpiCard, StatusBadge, formatSalaryRange, getCandidateAvatar } from '../components/SharedComponents';
 import { uploadDocumentOrLogo } from '../services/storageService';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
@@ -1148,7 +1148,15 @@ export const CompanyDashboard: React.FC = () => {
                         <div className="inner-box" style={c.statut === 'RETIREE' ? { opacity: 0.78, background: '#f8fafc' } : undefined}>
                           <div className="content">
                             <figure className="image">
-                              <img src="/images/resource/candidate-6.png" alt={c.candidatNom} />
+                              <img
+                                src={resolveFileUrl(c.candidatPhotoUrl) || getCandidateAvatar(c.candidatId)}
+                                alt={c.candidatNom}
+                                onError={(e) => {
+                                  e.currentTarget.onerror = null;
+                                  e.currentTarget.src = getCandidateAvatar(c.candidatId);
+                                }}
+                                style={{ width: '70px', height: '70px', objectFit: 'cover', borderRadius: '50%' }}
+                              />
                             </figure>
                             <h4 className="name">
                               <a
@@ -2365,13 +2373,24 @@ export const CompanyDashboard: React.FC = () => {
         <div className="superio-modal-backdrop" onClick={() => setSelectedCandidateProfile(null)}>
           <div className="superio-modal-card" onClick={(e) => e.stopPropagation()} style={{ width: '95vw', maxWidth: '640px', maxHeight: '90vh', overflowY: 'auto' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-              <div>
-                <h4 style={{ margin: 0, fontWeight: 700 }}>{selectedCandidateProfile.candidatNom}</h4>
-                {selectedCandidateProfile.candidatTitre && (
-                  <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#2563eb', fontWeight: 600 }}>
-                    {selectedCandidateProfile.candidatTitre}
-                  </p>
-                )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+                <img
+                  src={resolveFileUrl(selectedCandidateProfile.candidatPhotoUrl) || getCandidateAvatar(selectedCandidateProfile.candidatId)}
+                  alt={selectedCandidateProfile.candidatNom}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = getCandidateAvatar(selectedCandidateProfile.candidatId);
+                  }}
+                  style={{ width: '56px', height: '56px', borderRadius: '50%', objectFit: 'cover', border: '2px solid #2563eb' }}
+                />
+                <div>
+                  <h4 style={{ margin: 0, fontWeight: 700 }}>{selectedCandidateProfile.candidatNom}</h4>
+                  {selectedCandidateProfile.candidatTitre && (
+                    <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#2563eb', fontWeight: 600 }}>
+                      {selectedCandidateProfile.candidatTitre}
+                    </p>
+                  )}
+                </div>
               </div>
               <button
                 onClick={() => setSelectedCandidateProfile(null)}

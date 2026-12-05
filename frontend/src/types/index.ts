@@ -99,6 +99,7 @@ export interface Candidature {
   candidatExperience?: string;
   candidatFormation?: string;
   candidatCvUrl?: string;
+  candidatPhotoUrl?: string;
   offreId: number;
   offreTitre: string;
   offreLocalisation: string;

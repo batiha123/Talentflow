@@ -255,10 +255,45 @@ export const CandidateDashboard: React.FC = () => {
     }
   };
 
-  const handleSelectAvatar = (url: string) => {
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const res = await uploadDocumentOrLogo(file, 'photo');
+      setSelectedAvatar(res.url);
+      if (user?.id) {
+        localStorage.setItem(`jf_user_avatar_${user.id}`, res.url);
+      }
+      await refreshProfile();
+      window.dispatchEvent(new Event('jf-avatar-updated'));
+      toast.success('Photo de profil téléversée et enregistrée !');
+    } catch (err: any) {
+      toast.error(err?.message || 'Erreur lors du téléversement de la photo.');
+    }
+  };
+
+  const handleSelectAvatar = async (url: string) => {
     setSelectedAvatar(url);
-    localStorage.setItem('jf_candidate_avatar', url);
-    toast.success('Photo de profil candidat mise à jour !');
+    if (user?.id) {
+      localStorage.setItem(`jf_user_avatar_${user.id}`, url);
+    }
+    try {
+      await api.put('/api/users/me', {
+        nom: profileForm.nom || user?.nom || 'Candidat',
+        email: user?.email,
+        telephone: profileForm.telephone,
+        titreProfil: profileForm.titreProfil,
+        adresse: profileForm.adresse,
+        competences: profileForm.competences,
+        bio: profileForm.bio,
+        photoUrl: url,
+      });
+      await refreshProfile();
+      window.dispatchEvent(new Event('jf-avatar-updated'));
+      toast.success('Photo de profil enregistrée !');
+    } catch (err) {
+      toast.error(err, 'Mise à jour de la photo');
+    }
   };
 
   const handleWithdrawApplication = async (id: number) => {
@@ -1335,8 +1370,12 @@ export const CandidateDashboard: React.FC = () => {
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                 <img
-                  src={selectedAvatar || getCandidateAvatar(candidat?.id || user?.id || 1)}
+                  src={resolveFileUrl(candidat?.photoUrl || selectedAvatar) || getCandidateAvatar(candidat?.id || user?.id || 1)}
                   alt={user?.nom || 'Avatar Candidat'}
+                  onError={(e) => {
+                    e.currentTarget.onerror = null;
+                    e.currentTarget.src = getCandidateAvatar(candidat?.id || user?.id || 1);
+                  }}
                   style={{
                     width: '74px',
                     height: '74px',
@@ -1348,20 +1387,26 @@ export const CandidateDashboard: React.FC = () => {
                 />
                 <div>
                   <h5 style={{ fontWeight: 700, margin: '0 0 4px', color: '#0f172a' }}>
-                    {profileForm.nom || user?.nom || 'Candidat JobFlow'}
+                    {profileForm.nom || user?.nom}
                   </h5>
-                  <p style={{ margin: '0 0 6px', fontSize: '13px', color: '#4f46e5', fontWeight: 600 }}>
-                    {profileForm.titreProfil || 'Ingénieur Logiciel Full Stack'}
-                  </p>
-                  <span style={{ fontSize: '12px', color: '#64748b' }}>
-                    Choisissez un avatar professionnel en 1 clic :
-                  </span>
+                  {profileForm.titreProfil && (
+                    <p style={{ margin: '0 0 6px', fontSize: '13px', color: '#4f46e5', fontWeight: 600 }}>
+                      {profileForm.titreProfil}
+                    </p>
+                  )}
+                  <label
+                    className="theme-btn btn-style-three"
+                    style={{ padding: '6px 12px', fontSize: '12px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px', marginTop: '4px' }}
+                  >
+                    📷 Téléverser ma photo
+                    <input type="file" accept="image/*" onChange={handlePhotoUpload} style={{ display: 'none' }} />
+                  </label>
                 </div>
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 {CANDIDATE_AVATARS.map((av, idx) => {
-                  const active = (selectedAvatar || getCandidateAvatar(candidat?.id || user?.id || 1)) === av;
+                  const active = (candidat?.photoUrl || selectedAvatar || getCandidateAvatar(candidat?.id || user?.id || 1)) === av;
                   return (
                     <button
                       key={av}

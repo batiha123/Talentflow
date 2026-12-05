@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import api from '../services/api';
+import api, { resolveFileUrl } from '../services/api';
 import {
   professionalToast as toast,
   showProfessionalSuccessModal,
@@ -25,16 +25,14 @@ export const getUserAvatarUrl = (
   entrepriseLogo?: string,
   candidatPhoto?: string
 ): string => {
-  const custom = localStorage.getItem(`jf_user_avatar_${userId || 0}`);
-  if (custom) return custom;
-  if (role === 'CANDIDAT') {
-    if (candidatPhoto) return candidatPhoto;
-    const legacy = localStorage.getItem('jf_candidate_avatar');
-    if (legacy) return legacy;
+  if (role === 'CANDIDAT' && candidatPhoto) {
+    return resolveFileUrl(candidatPhoto);
   }
   if (role === 'ENTREPRISE' && entrepriseLogo) {
-    return entrepriseLogo;
+    return resolveFileUrl(entrepriseLogo);
   }
+  const custom = userId ? localStorage.getItem(`jf_user_avatar_${userId}`) : null;
+  if (custom) return resolveFileUrl(custom);
   return getCandidateAvatar(userId || 1);
 };
 
@@ -67,20 +65,15 @@ export const UniversalProfileModal: React.FC<{
       nom: user.nom || '',
       email: user.email || '',
       telephone: user.telephone || '',
-      titreProfil: candidat?.titreProfil || 'Ingénieur Logiciel Full Stack',
-      adresse: candidat?.adresse || entreprise?.adresse || 'Paris, France',
-      competences:
-        candidat?.competences || 'Java 21, Spring Boot 3, React 19, TypeScript, MySQL',
-      bio:
-        candidat?.bio ||
-        'Professionnel passionné par le développement logiciel et l’innovation cloud.',
+      titreProfil: candidat?.titreProfil || '',
+      adresse: candidat?.adresse || entreprise?.adresse || '',
+      competences: candidat?.competences || '',
+      bio: candidat?.bio || '',
       nomEntreprise: entreprise?.nomEntreprise || user.nom || '',
-      secteur: entreprise?.secteur || 'Technologie & Cloud',
-      siteWeb: entreprise?.siteWeb || 'https://jobflow.io',
-      description:
-        entreprise?.description ||
-        'Entreprise technologique partenaire sur la plateforme JobFlow.',
-      avatarUrl: getUserAvatarUrl(user.id, user.role, entreprise?.logoUrl),
+      secteur: entreprise?.secteur || '',
+      siteWeb: entreprise?.siteWeb || '',
+      description: entreprise?.description || '',
+      avatarUrl: getUserAvatarUrl(user.id, user.role, entreprise?.logoUrl, candidat?.photoUrl),
     });
   }, [open, user, candidat, entreprise]);
 
@@ -89,9 +82,6 @@ export const UniversalProfileModal: React.FC<{
   const handleSelectAvatar = (url: string) => {
     setForm((prev) => ({ ...prev, avatarUrl: url }));
     localStorage.setItem(`jf_user_avatar_${user.id}`, url);
-    if (user.role === 'CANDIDAT') {
-      localStorage.setItem('jf_candidate_avatar', url);
-    }
     window.dispatchEvent(new Event('jf-avatar-updated'));
     toast.success('Photo de profil sélectionnée !');
   };
@@ -101,7 +91,8 @@ export const UniversalProfileModal: React.FC<{
     if (!file) return;
     setUploadingPhoto(true);
     try {
-      const res = await uploadDocumentOrLogo(file, 'logo');
+      const uploadType = user.role === 'CANDIDAT' ? 'photo' : 'logo';
+      const res = await uploadDocumentOrLogo(file, uploadType);
       handleSelectAvatar(res.url);
       await refreshProfile();
     } catch (err: any) {
@@ -127,6 +118,8 @@ export const UniversalProfileModal: React.FC<{
         secteur: form.secteur,
         siteWeb: form.siteWeb,
         description: form.description,
+        photoUrl: user.role === 'CANDIDAT' ? form.avatarUrl : undefined,
+        logoUrl: user.role === 'ENTREPRISE' ? form.avatarUrl : undefined,
       });
 
       if (user.role === 'ENTREPRISE' && form.avatarUrl) {
@@ -210,7 +203,7 @@ export const UniversalProfileModal: React.FC<{
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <img
-              src={form.avatarUrl}
+              src={resolveFileUrl(form.avatarUrl)}
               alt={form.nom}
               style={{
                 width: '64px',
@@ -1512,11 +1505,13 @@ export const DashboardLayout: React.FC<DashboardShellProps> = ({
                 <i className="la la-user-edit"></i> {lang === 'ar' ? 'تعديل الملف الشخصي' : 'Modifier mon profil'}
               </a>
             </li>
-            <li>
-              <Link to="/offres">
-                <i className="la la-search"></i> {lang === 'ar' ? 'البحث عن عروض العمل' : 'Rechercher des offres'}
-              </Link>
-            </li>
+            {user?.role === 'CANDIDAT' && (
+              <li>
+                <Link to="/offres">
+                  <i className="la la-search"></i> {lang === 'ar' ? 'البحث عن عروض العمل' : 'Rechercher des offres'}
+                </Link>
+              </li>
+            )}
             <li>
               <a
                 href="#logout"

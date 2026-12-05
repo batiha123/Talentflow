@@ -17,6 +17,7 @@ public record CandidatureDTO(
     String candidatExperience,
     String candidatFormation,
     String candidatCvUrl,
+    String candidatPhotoUrl,
     Long offreId,
     String offreTitre,
     String offreLocalisation,
