@@ -403,7 +403,7 @@ export const LandingPage: React.FC = () => {
                   1. Créez votre profil & déposez votre CV
                 </h5>
                 <p style={{ fontSize: '14px', color: '#696969', margin: 0 }}>
-                  Inscrivez-vous avec Firebase Authentication, renseignez vos compétences et téléchargez votre CV au format PDF dans Firebase Storage.
+                  Créez votre compte vérifié par e-mail, renseignez vos compétences et téléchargez votre CV au format PDF en toute sécurité.
                 </p>
               </div>
             </div>
@@ -498,7 +498,7 @@ export const LandingPage: React.FC = () => {
                   </div>
                 </div>
                 <ul className="list-style-one">
-                  <li>Création de profil candidat et dépôt de CV sécurisé dans Firebase Storage</li>
+                  <li>Création de profil candidat vérifié et dépôt de CV PDF sécurisé</li>
                   <li>Suivi en temps réel des candidatures et des entretiens programmés</li>
                   <li>Espace recruteur complet pour publier et gérer les offres d’emploi</li>
                 </ul>

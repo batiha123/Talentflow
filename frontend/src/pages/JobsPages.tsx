@@ -967,7 +967,7 @@ export const JobDetailPage: React.FC = () => {
 
             <form onSubmit={handleApplySubmit} className="default-form">
               <div className="form-group">
-                <label>Votre CV au format PDF (Stocké sur Firebase Storage)</label>
+                <label>Votre CV au format PDF *</label>
                 <div
                   style={{
                     background: '#f5f7fc',
@@ -981,7 +981,7 @@ export const JobDetailPage: React.FC = () => {
                     <span>
                       <i className="la la-check-circle" style={{ color: '#34a853', marginRight: '6px' }}></i>
                       CV sélectionné :{' '}
-                      <a href={customCvUrl || candidat?.cvUrl} target="_blank" rel="noreferrer" style={{ color: '#1967d2', fontWeight: 600 }}>
+                      <a href={resolveFileUrl(customCvUrl || candidat?.cvUrl)} target="_blank" rel="noreferrer" style={{ color: '#1967d2', fontWeight: 600 }}>
                         Consulter mon CV PDF
                       </a>
                     </span>
@@ -990,7 +990,7 @@ export const JobDetailPage: React.FC = () => {
                   )}
                 </div>
                 <input type="file" accept=".pdf,application/pdf" onChange={handleCvUpload} />
-                {uploadingCv && <small style={{ color: '#1967d2' }}>Téléchargement du CV vers Firebase Storage...</small>}
+                {uploadingCv && <small style={{ color: '#1967d2' }}>Téléchargement du CV en cours...</small>}
               </div>
 
               <div className="form-group">
