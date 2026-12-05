@@ -8,6 +8,7 @@ import com.team.backend.entity.*;
 import com.team.backend.exception.ApiException;
 import com.team.backend.repository.*;
 import com.team.backend.security.SecurityUtils;
+import com.team.backend.service.EmailVerificationService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -15,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.util.HtmlUtils;
 
 import java.util.List;
 import java.util.Map;
@@ -32,6 +34,8 @@ public class AdminController {
     private final EntrepriseRepository entrepriseRepository;
     private final OffreRepository offreRepository;
     private final CandidatureRepository candidatureRepository;
+    private final EntretienRepository entretienRepository;
+    private final EmailVerificationService emailService;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
     private final JdbcTemplate jdbcTemplate;
@@ -42,6 +46,8 @@ public class AdminController {
         EntrepriseRepository entrepriseRepository,
         OffreRepository offreRepository,
         CandidatureRepository candidatureRepository,
+        EntretienRepository entretienRepository,
+        EmailVerificationService emailService,
         SecurityUtils securityUtils,
         DtoMapper mapper,
         JdbcTemplate jdbcTemplate
@@ -51,6 +57,8 @@ public class AdminController {
         this.entrepriseRepository = entrepriseRepository;
         this.offreRepository = offreRepository;
         this.candidatureRepository = candidatureRepository;
+        this.entretienRepository = entretienRepository;
+        this.emailService = emailService;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
         this.jdbcTemplate = jdbcTemplate;
@@ -89,6 +97,9 @@ public class AdminController {
         }
         u.setActif(actif);
         u = utilisateurRepository.save(u);
+        if (!actif) {
+            cancelPendingInterviewsForDeactivatedUser(u);
+        }
         if (u.getRole() == RoleUtilisateur.CANDIDAT && candidatRepository.findByUtilisateurId(u.getId()).isEmpty()) {
             candidatRepository.save(new Candidat(u, "", "", ""));
         } else if (u.getRole() == RoleUtilisateur.ENTREPRISE && entrepriseRepository.findByUtilisateurId(u.getId()).isEmpty()) {
@@ -144,6 +155,9 @@ public class AdminController {
         }
 
         u = utilisateurRepository.save(u);
+        if (!u.isActif()) {
+            cancelPendingInterviewsForDeactivatedUser(u);
+        }
         if (u.getRole() == RoleUtilisateur.CANDIDAT && candidatRepository.findByUtilisateurId(u.getId()).isEmpty()) {
             candidatRepository.save(new Candidat(u, "", "", ""));
         } else if (u.getRole() == RoleUtilisateur.ENTREPRISE && entrepriseRepository.findByUtilisateurId(u.getId()).isEmpty()) {
@@ -185,7 +199,91 @@ public class AdminController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Statut d'offre invalide.");
         }
         o = offreRepository.save(o);
+        if (o.getStatut() == StatutOffre.SUSPENDUE || o.getStatut() == StatutOffre.FERMEE) {
+            cancelPendingInterviewsForOffer(o);
+        }
         return mapper.toOffreDTO(o, candidatureRepository.countByOffreIdAndStatutNot(o.getId(), StatutCandidature.RETIREE));
+    }
+
+    private void cancelPendingInterviewsForDeactivatedUser(Utilisateur u) {
+        if (u.getRole() == RoleUtilisateur.CANDIDAT) {
+            candidatRepository.findByUtilisateurId(u.getId()).ifPresent(c -> {
+                List<Entretien> list = entretienRepository.findByCandidatureCandidatIdOrderByDateEntretienAsc(c.getId());
+                for (Entretien ent : list) {
+                    if (ent.getStatut() == StatutEntretien.PLANIFIE) {
+                        ent.setStatut(StatutEntretien.ANNULE);
+                        entretienRepository.save(ent);
+                        sendModerationCancelEmailToRecruiter(ent);
+                    }
+                }
+            });
+        } else if (u.getRole() == RoleUtilisateur.ENTREPRISE) {
+            entrepriseRepository.findByUtilisateurId(u.getId()).ifPresent(e -> {
+                List<Entretien> list = entretienRepository.findByCandidatureOffreEntrepriseIdOrderByDateEntretienAsc(e.getId());
+                for (Entretien ent : list) {
+                    if (ent.getStatut() == StatutEntretien.PLANIFIE) {
+                        ent.setStatut(StatutEntretien.ANNULE);
+                        entretienRepository.save(ent);
+                        sendModerationCancelEmailToCandidate(ent, "le compte de l'entreprise a été suspendu par la modération");
+                    }
+                }
+            });
+        }
+    }
+
+    private void cancelPendingInterviewsForOffer(Offre o) {
+        List<Candidature> apps = candidatureRepository.findByOffreIdOrderByDateCandidatureDesc(o.getId());
+        for (Candidature app : apps) {
+            List<Entretien> list = entretienRepository.findByCandidatureIdOrderByDateEntretienAsc(app.getId());
+            for (Entretien ent : list) {
+                if (ent.getStatut() == StatutEntretien.PLANIFIE) {
+                    ent.setStatut(StatutEntretien.ANNULE);
+                    entretienRepository.save(ent);
+                    sendModerationCancelEmailToCandidate(
+                        ent,
+                        o.getStatut() == StatutOffre.SUSPENDUE
+                            ? "l'offre d'emploi a été suspendue par la modération"
+                            : "l'offre d'emploi a été clôturée"
+                    );
+                }
+            }
+        }
+    }
+
+    private void sendModerationCancelEmailToCandidate(Entretien ent, String reason) {
+        try {
+            Candidature app = ent.getCandidature();
+            if (app == null || app.getCandidat() == null || app.getCandidat().getUtilisateur() == null) return;
+            String toEmail = app.getCandidat().getUtilisateur().getEmail();
+            String candName = HtmlUtils.htmlEscape(app.getCandidat().getUtilisateur().getNom());
+            String rawJob = app.getOffre() != null ? app.getOffre().getTitre() : "Poste";
+            String jobTitle = HtmlUtils.htmlEscape(rawJob);
+            String subject = "TalentFlow — Entretien annulé (" + rawJob + ")";
+            String html = "<div style=\"font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
+                + "<h2 style=\"color:#b91c1c;margin-top:0;\">Entretien annulé</h2>"
+                + "<p>Bonjour <strong>" + candName + "</strong>,</p>"
+                + "<p>Votre entretien prévu pour le poste <strong>" + jobTitle + "</strong> a été automatiquement annulé car " + HtmlUtils.htmlEscape(reason) + ".</p>"
+                + "<p style=\"color:#64748b;font-size:12px;\">Votre historique de candidature reste conservé dans votre espace TalentFlow.</p>"
+                + "</div>";
+            emailService.sendNotificationEmailBestEffort(toEmail, subject, html, "Votre entretien pour " + rawJob + " a été annulé car " + reason + ".");
+        } catch (Exception ignored) {}
+    }
+
+    private void sendModerationCancelEmailToRecruiter(Entretien ent) {
+        try {
+            Candidature app = ent.getCandidature();
+            if (app == null || app.getOffre() == null || app.getOffre().getEntreprise() == null || app.getOffre().getEntreprise().getUtilisateur() == null) return;
+            String toEmail = app.getOffre().getEntreprise().getUtilisateur().getEmail();
+            String candName = HtmlUtils.htmlEscape(app.getCandidat() != null && app.getCandidat().getUtilisateur() != null ? app.getCandidat().getUtilisateur().getNom() : "Un candidat");
+            String rawJob = app.getOffre().getTitre();
+            String jobTitle = HtmlUtils.htmlEscape(rawJob);
+            String subject = "TalentFlow — Entretien annulé (" + rawJob + ")";
+            String html = "<div style=\"font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
+                + "<h2 style=\"color:#b91c1c;margin-top:0;\">Entretien annulé par la modération</h2>"
+                + "<p>L'entretien prévu avec <strong>" + candName + "</strong> pour le poste <strong>" + jobTitle + "</strong> a été automatiquement annulé car le compte du candidat a été désactivé par un administrateur.</p>"
+                + "</div>";
+            emailService.sendNotificationEmailBestEffort(toEmail, subject, html, "L'entretien pour " + rawJob + " a été annulé suite à la désactivation du compte candidat.");
+        } catch (Exception ignored) {}
     }
 
     @DeleteMapping("/offres/{id}")
