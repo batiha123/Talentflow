@@ -291,12 +291,14 @@ export const UniversalProfileModal: React.FC<{
             </div>
 
             <div className="form-group col-lg-6 col-md-12">
-              <label>Adresse e-mail *</label>
+              <label>Adresse e-mail (identifiant vérifié)</label>
               <input
                 type="email"
-                required
                 value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                readOnly
+                disabled
+                style={{ background: '#f1f5f9', color: '#64748b', cursor: 'not-allowed' }}
+                title="L'adresse e-mail vérifiée ne peut pas être modifiée."
               />
             </div>
 
@@ -941,6 +943,15 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                       <div className="widget-content">
                         <ul className="list">
                           <li>
+                            <Link to="/offres">Parcourir les offres</Link>
+                          </li>
+                          <li>
+                            <Link to="/entreprises">Découvrir les entreprises</Link>
+                          </li>
+                          <li>
+                            <Link to="/auth?mode=register">Créer un compte</Link>
+                          </li>
+                          <li>
                             <a
                               href="https://talentflow-backend-5q32.onrender.com/swagger-ui.html"
                               target="_blank"
@@ -948,15 +959,6 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
                             >
                               Documentation API (Swagger)
                             </a>
-                          </li>
-                          <li>
-                            <Link to="/bd">Centre de Données & Synchro</Link>
-                          </li>
-                          <li>
-                            <Link to="/firebase">Services Cloud & Documents</Link>
-                          </li>
-                          <li>
-                            <Link to="/offres">Protection des CV (RGPD)</Link>
                           </li>
                         </ul>
                       </div>
@@ -972,7 +974,7 @@ export const PublicLayout: React.FC<{ children: React.ReactNode }> = ({ children
           <div className="auto-container">
             <div className="outer-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div className="copyright-text">
-                © 2026 <Link to="/" style={{ fontWeight: 700, color: '#4f46e5' }}>JobFlow</Link>. Tous droits réservés.
+                © 2026 <Link to="/" style={{ fontWeight: 700, color: '#4f46e5' }}>TalentFlow</Link>. Tous droits réservés.
               </div>
             </div>
           </div>
