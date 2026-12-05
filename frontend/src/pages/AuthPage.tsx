@@ -117,8 +117,8 @@ export const AuthPage: React.FC = () => {
           Swal.showValidationMessage('Le code doit contenir exactement 6 chiffres.');
           return false;
         }
-        if (p1.length < 6) {
-          Swal.showValidationMessage('Le mot de passe doit contenir au moins 6 caractères.');
+        if (!/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d).{8,128}$/.test(p1)) {
+          Swal.showValidationMessage('Mot de passe trop faible : 8+ caractères, 1 majuscule, 1 minuscule et 1 chiffre.');
           return false;
         }
         if (p1 !== p2) {
@@ -283,8 +283,15 @@ export const AuthPage: React.FC = () => {
           toast.warning('Le nom de l’entreprise est obligatoire.');
           return;
         }
-        if (password.length < 6) {
-          toast.warning('Le mot de passe doit contenir au moins 6 caractères.');
+        if (telephone.trim()) {
+          const compactPhone = telephone.trim().replace(/[\s.\-()]/g, '');
+          if (!/^\+?\d{8,15}$/.test(compactPhone)) {
+            toast.warning('Numéro de téléphone invalide : saisissez au moins 8 chiffres (ex: 22123456 ou +216 22 123 456).');
+            return;
+          }
+        }
+        if (!/^(?=.*[A-Z])(?=.*[a-z])(?=.*\d).{8,128}$/.test(password)) {
+          toast.warning('Mot de passe trop faible : minimum 8 caractères, dont 1 majuscule, 1 minuscule et 1 chiffre.');
           return;
         }
         if (password !== confirmPassword) {
@@ -714,11 +721,20 @@ export const AuthPage: React.FC = () => {
                     <input
                       type="password"
                       required
-                      minLength={6}
+                      minLength={mode === 'register' ? 8 : 1}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 6 caractères"
+                      placeholder={
+                        mode === 'register'
+                          ? 'Min. 8 caractères, 1 majuscule, 1 minuscule, 1 chiffre'
+                          : 'Votre mot de passe'
+                      }
                     />
+                    {mode === 'register' && (
+                      <small style={{ color: '#64748b', fontSize: '12px', display: 'block', marginTop: '4px' }}>
+                        Requis : au moins 8 caractères, une majuscule (A-Z), une minuscule (a-z) et un chiffre (0-9).
+                      </small>
+                    )}
                   </div>
 
                   {mode === 'register' && (

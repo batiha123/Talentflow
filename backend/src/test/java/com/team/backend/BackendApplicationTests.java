@@ -294,6 +294,37 @@ class BackendApplicationTests {
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.user.email").value(newEmail))
             .andExpect(jsonPath("$.token").exists());
+
+        // Weak password on registration (no uppercase) -> 400 BAD REQUEST
+        UtilisateurDTO.SyncRequest weakPassReq = new UtilisateurDTO.SyncRequest(
+            null, "Weak User", "weak.pass@example.com", "weakpass123", "111111", "22123456",
+            RoleUtilisateur.CANDIDAT, null, null, "QA", null, null
+        );
+        mockMvc.perform(post("/api/users/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(weakPassReq)))
+            .andExpect(status().isBadRequest());
+
+        // Invalid phone (< 8 digits) on profile update -> 400 BAD REQUEST
+        mockMvc.perform(put("/api/users/me")
+                .header("Authorization", CANDIDAT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("nom", "Marie Dubois", "telephone", "1234"))))
+            .andExpect(status().isBadRequest());
+
+        // 5 consecutive wrong password attempts -> 5th attempt triggers 429 lockout
+        for (int i = 0; i < 4; i++) {
+            mockMvc.perform(post("/api/auth/login")
+                    .header("X-Forwarded-For", "198.51.100.77")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of("email", newEmail, "password", "WrongPass1!"))))
+                .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/api/auth/login")
+                .header("X-Forwarded-For", "198.51.100.77")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("email", newEmail, "password", "WrongPass1!"))))
+            .andExpect(status().isTooManyRequests());
     }
 
     @Test

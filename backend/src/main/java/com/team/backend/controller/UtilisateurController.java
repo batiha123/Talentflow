@@ -15,6 +15,7 @@ import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.OffreRepository;
 import com.team.backend.repository.UtilisateurRepository;
 import com.team.backend.security.AuthenticatedUser;
+import com.team.backend.security.InputValidationUtils;
 import com.team.backend.security.JwtTokenService;
 import com.team.backend.security.SecurityUtils;
 import com.team.backend.service.EmailVerificationService;
@@ -96,10 +97,9 @@ public class UtilisateurController {
             );
         }
 
-        // Require password (at least 6 characters)
-        if (req.password() == null || req.password().length() < 6) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Le mot de passe doit contenir au moins 6 caractères.");
-        }
+        // Require strong password (8+ chars, uppercase, lowercase, digit) & valid phone if provided
+        InputValidationUtils.validateStrongPassword(req.password());
+        String validPhone = InputValidationUtils.normalizeAndValidatePhone(req.telephone());
 
         // Require verified 6-digit OTP email verification code before creating account
         emailVerificationService.consumeVerifiedCode(cleanEmail, req.verificationCode());
@@ -137,7 +137,7 @@ public class UtilisateurController {
             uid,
             cleanNom,
             cleanEmail,
-            req.telephone() != null ? req.telephone().trim() : null,
+            validPhone,
             assignedRole
         );
         u.setPasswordHash(passwordEncoder.encode(req.password()));
@@ -198,7 +198,7 @@ public class UtilisateurController {
             );
         }
         if (req.telephone() != null) {
-            u.setTelephone(req.telephone().trim());
+            u.setTelephone(InputValidationUtils.normalizeAndValidatePhone(req.telephone()));
         }
         final Utilisateur savedUser = utilisateurRepository.save(u);
 

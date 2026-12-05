@@ -11,6 +11,7 @@ import com.team.backend.repository.CandidatRepository;
 import com.team.backend.repository.CandidatureRepository;
 import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.UtilisateurRepository;
+import com.team.backend.security.InputValidationUtils;
 import com.team.backend.security.SecurityUtils;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -67,7 +68,7 @@ public class CandidatController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le nom doit contenir au moins 2 caractères.");
         }
         u.setNom(req.nom().trim());
-        u.setTelephone(req.telephone() != null ? req.telephone().trim() : null);
+        u.setTelephone(InputValidationUtils.normalizeAndValidatePhone(req.telephone()));
         utilisateurRepository.save(u);
 
         Candidat c = candidatRepository.findByUtilisateurId(u.getId())

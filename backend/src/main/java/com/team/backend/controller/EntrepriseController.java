@@ -10,6 +10,7 @@ import com.team.backend.exception.ApiException;
 import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.OffreRepository;
 import com.team.backend.repository.UtilisateurRepository;
+import com.team.backend.security.InputValidationUtils;
 import com.team.backend.security.SecurityUtils;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -83,7 +84,7 @@ public class EntrepriseController {
             u.setNom(req.nomContact());
         }
         if (req.telephone() != null) {
-            u.setTelephone(req.telephone());
+            u.setTelephone(InputValidationUtils.normalizeAndValidatePhone(req.telephone()));
         }
         utilisateurRepository.save(u);
 

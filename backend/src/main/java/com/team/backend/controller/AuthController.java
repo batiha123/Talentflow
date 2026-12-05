@@ -13,6 +13,7 @@ import com.team.backend.repository.CandidatRepository;
 import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.OffreRepository;
 import com.team.backend.repository.UtilisateurRepository;
+import com.team.backend.security.InputValidationUtils;
 import com.team.backend.security.JwtTokenService;
 import com.team.backend.security.RateLimitService;
 import com.team.backend.service.EmailVerificationService;
@@ -82,9 +83,7 @@ public class AuthController {
         if (req == null || req.email() == null || req.email().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "L'adresse e-mail est obligatoire.");
         }
-        if (req.newPassword() == null || req.newPassword().length() < 6) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Le nouveau mot de passe doit contenir au moins 6 caractères.");
-        }
+        InputValidationUtils.validateStrongPassword(req.newPassword());
         String normalizedEmail = req.email().trim().toLowerCase();
         emailVerificationService.verifyAndConsumeResetCode(normalizedEmail, req.code());
 
@@ -127,18 +126,30 @@ public class AuthController {
     @PostMapping("/login")
     @Transactional(readOnly = true)
     public Map<String, Object> login(@RequestBody LoginRequest req, HttpServletRequest httpRequest) {
-        rateLimitService.checkRateLimit("auth-login", httpRequest, 15, 300);
         if (req == null || req.email() == null || req.email().isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Veuillez saisir votre adresse e-mail.");
         }
         String normalizedEmail = req.email().trim().toLowerCase();
         String rawPassword = req.password() != null ? req.password() : "";
 
+        // Block IP or account if already locked after 5 failed password attempts
+        rateLimitService.assertLoginNotLocked(httpRequest, normalizedEmail);
+
         Utilisateur u = utilisateurRepository.findByEmail(normalizedEmail)
-            .orElseThrow(() -> new ApiException(
-                HttpStatus.NOT_FOUND,
-                "Aucun compte trouvé avec cette adresse e-mail. Veuillez d'abord créer un compte via l'onglet « S'inscrire »."
-            ));
+            .orElseThrow(() -> {
+                int attempts = rateLimitService.recordFailedLogin(httpRequest, normalizedEmail);
+                if (attempts >= RateLimitService.MAX_LOGIN_FAILURES) {
+                    return new ApiException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Trop de tentatives de connexion échouées (" + attempts + "/" + RateLimitService.MAX_LOGIN_FAILURES
+                            + "). Connexion temporairement bloquée pendant 5 minutes."
+                    );
+                }
+                return new ApiException(
+                    HttpStatus.NOT_FOUND,
+                    "Aucun compte trouvé avec cette adresse e-mail. Veuillez d'abord créer un compte via l'onglet « S'inscrire »."
+                );
+            });
 
         if (!u.isActif()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "Votre compte a été désactivé par un administrateur.");
@@ -147,11 +158,26 @@ public class AuthController {
         // Verify password if the account has a stored BCrypt hash
         if (u.getPasswordHash() != null && !u.getPasswordHash().isBlank()) {
             if (rawPassword.isBlank() || !passwordEncoder.matches(rawPassword, u.getPasswordHash())) {
-                throw new ApiException(HttpStatus.UNAUTHORIZED, "Adresse e-mail ou mot de passe incorrect.");
+                int attempts = rateLimitService.recordFailedLogin(httpRequest, normalizedEmail);
+                if (attempts >= RateLimitService.MAX_LOGIN_FAILURES) {
+                    throw new ApiException(
+                        HttpStatus.TOO_MANY_REQUESTS,
+                        "Trop de tentatives de connexion échouées (" + attempts + "/" + RateLimitService.MAX_LOGIN_FAILURES
+                            + "). Connexion temporairement bloquée pendant 5 minutes."
+                    );
+                }
+                int remaining = RateLimitService.MAX_LOGIN_FAILURES - attempts;
+                throw new ApiException(
+                    HttpStatus.UNAUTHORIZED,
+                    "Adresse e-mail ou mot de passe incorrect (" + remaining + " tentative(s) restante(s) avant blocage)."
+                );
             }
         } else if (rawPassword.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Veuillez saisir votre mot de passe.");
         }
+
+        // Successful login resets failure counters
+        rateLimitService.clearFailedLogins(httpRequest, normalizedEmail);
 
         String token = jwtTokenService.generateToken(u);
 
