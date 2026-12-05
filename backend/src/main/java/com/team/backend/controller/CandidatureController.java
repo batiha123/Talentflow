@@ -12,6 +12,7 @@ import com.team.backend.repository.OffreRepository;
 import com.team.backend.repository.PassageTestRepository;
 import com.team.backend.repository.TestTechniqueRepository;
 import com.team.backend.security.SecurityUtils;
+import com.team.backend.service.EmailVerificationService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,7 @@ public class CandidatureController {
     private final OffreRepository offreRepository;
     private final PassageTestRepository passageTestRepository;
     private final TestTechniqueRepository testTechniqueRepository;
+    private final EmailVerificationService emailService;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
 
@@ -46,6 +48,7 @@ public class CandidatureController {
         OffreRepository offreRepository,
         PassageTestRepository passageTestRepository,
         TestTechniqueRepository testTechniqueRepository,
+        EmailVerificationService emailService,
         SecurityUtils securityUtils,
         DtoMapper mapper
     ) {
@@ -56,6 +59,7 @@ public class CandidatureController {
         this.offreRepository = offreRepository;
         this.passageTestRepository = passageTestRepository;
         this.testTechniqueRepository = testTechniqueRepository;
+        this.emailService = emailService;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
     }
@@ -230,7 +234,7 @@ public class CandidatureController {
         }
         c = candidatureRepository.save(c);
 
-        // If withdrawn or refused, automatically cancel any pending scheduled interviews
+        // Sync pending scheduled interviews with final decision
         if (req.statut() == StatutCandidature.RETIREE || req.statut() == StatutCandidature.REFUSEE) {
             List<Entretien> planned = entretienRepository.findByCandidatureIdOrderByDateEntretienAsc(c.getId());
             for (Entretien ent : planned) {
@@ -239,9 +243,61 @@ public class CandidatureController {
                     entretienRepository.save(ent);
                 }
             }
+        } else if (req.statut() == StatutCandidature.ACCEPTEE) {
+            List<Entretien> planned = entretienRepository.findByCandidatureIdOrderByDateEntretienAsc(c.getId());
+            for (Entretien ent : planned) {
+                if (ent.getStatut() == StatutEntretien.PLANIFIE) {
+                    ent.setStatut(StatutEntretien.TERMINE);
+                    entretienRepository.save(ent);
+                }
+            }
+        }
+
+        // Send real decision email to candidate on ACCEPTEE or REFUSEE
+        if (req.statut() == StatutCandidature.ACCEPTEE || req.statut() == StatutCandidature.REFUSEE) {
+            notifyCandidateDecisionEmail(c, req.statut() == StatutCandidature.ACCEPTEE);
         }
 
         return mapper.toCandidatureDTO(c);
+    }
+
+    private void notifyCandidateDecisionEmail(Candidature c, boolean accepted) {
+        try {
+            if (c.getCandidat() == null || c.getCandidat().getUtilisateur() == null) return;
+            String toEmail = c.getCandidat().getUtilisateur().getEmail();
+            String candName = c.getCandidat().getUtilisateur().getNom();
+            String jobTitle = c.getOffre() != null ? c.getOffre().getTitre() : "Poste";
+            String companyName = (c.getOffre() != null && c.getOffre().getEntreprise() != null)
+                ? c.getOffre().getEntreprise().getNomEntreprise()
+                : "Entreprise";
+
+            String subject = accepted
+                ? "TalentFlow — Félicitations ! Votre candidature a été acceptée (" + jobTitle + ")"
+                : "TalentFlow — Réponse à votre candidature (" + jobTitle + ")";
+
+            String noteBlock = (c.getNoteRecruteur() != null && !c.getNoteRecruteur().isBlank())
+                ? "<p style=\"background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;\"><strong>Message du recruteur :</strong> " + c.getNoteRecruteur() + "</p>"
+                : "";
+
+            String html = "<div style=\"font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
+                + "<h2 style=\"color:" + (accepted ? "#059669" : "#334155") + ";margin-top:0;\">"
+                + (accepted ? "Félicitations ! Candidature acceptée" : "Mise à jour de votre candidature")
+                + "</h2>"
+                + "<p>Bonjour <strong>" + candName + "</strong>,</p>"
+                + "<p>" + (accepted
+                    ? "Nous avons le plaisir de vous informer que l'entreprise <strong>" + companyName + "</strong> a <strong>accepté</strong> votre candidature pour le poste <strong>" + jobTitle + "</strong>."
+                    : "L'entreprise <strong>" + companyName + "</strong> a examiné votre candidature pour le poste <strong>" + jobTitle + "</strong> et a décidé de ne pas donner suite pour le moment.")
+                + "</p>"
+                + noteBlock
+                + "<p style=\"color:#64748b;font-size:12px;margin-top:18px;\">Connectez-vous à votre espace candidat TalentFlow pour suivre l'ensemble de vos candidatures.</p>"
+                + "</div>";
+
+            String plain = accepted
+                ? "Bonjour " + candName + ", félicitations ! " + companyName + " a accepté votre candidature pour le poste " + jobTitle + "."
+                : "Bonjour " + candName + ", " + companyName + " n'a pas retenu votre candidature pour le poste " + jobTitle + ".";
+
+            emailService.sendNotificationEmailBestEffort(toEmail, subject, html, plain);
+        } catch (Exception ignored) {}
     }
 
     @DeleteMapping("/{id}")

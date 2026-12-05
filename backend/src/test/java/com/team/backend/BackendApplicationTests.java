@@ -422,5 +422,18 @@ class BackendApplicationTests {
                 .header("Authorization", CANDIDAT_TOKEN))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$").isEmpty());
+
+        // 9. Accepting the candidate automatically marks their pending PLANIFIE interview as TERMINE
+        mockMvc.perform(patch("/api/candidatures/" + createdAppId + "/statut")
+                .header("Authorization", ENTREPRISE_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(new CandidatureDTO.UpdateStatutRequest(StatutCandidature.ACCEPTEE, "Bienvenue dans l'équipe !"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.statut").value("ACCEPTEE"));
+
+        mockMvc.perform(get("/api/entretiens/me")
+                .header("Authorization", CANDIDAT_TOKEN))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$[?(@.candidatureId == " + createdAppId + ")].statut").value(org.hamcrest.Matchers.contains("TERMINE")));
     }
 }
