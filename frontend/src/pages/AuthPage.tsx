@@ -90,7 +90,7 @@ export const AuthPage: React.FC = () => {
       title: 'Nouveau mot de passe',
       html: `
         <div style="text-align:left;display:flex;flex-direction:column;gap:10px;">
-          <p style="margin:0;font-size:13px;color:#64748b;">Un code à 6 chiffres a été envoyé à <strong>${cleanEmail}</strong>.</p>
+          <p style="margin:0;font-size:13px;color:#64748b;">Un code à 6 chiffres a été envoyé à <strong>${cleanEmail.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}</strong>.</p>
           <div>
             <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;">Code reçu par e-mail (6 chiffres) *</label>
             <input id="swal-reset-code" type="text" maxlength="6" class="swal2-input" style="margin:0;width:100%;text-align:center;letter-spacing:6px;font-weight:700;" placeholder="000000" />

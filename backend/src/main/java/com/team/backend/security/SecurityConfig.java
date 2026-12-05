@@ -49,7 +49,7 @@ public class SecurityConfig {
                 .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/offres", "/api/offres/{id}", "/api/entreprises", "/api/entreprises/{id}", "/api/stats/public", "/api/files/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/auth/send-verification-code", "/api/auth/verify-code", "/api/auth/login", "/api/auth/forgot-password", "/api/auth/reset-password", "/api/users/register", "/api/users/sync", "/api/files/upload-public").permitAll()
-                .requestMatchers("/api/admin/**", "/bd", "/api/bd", "/firebase", "/api/firebase").hasRole("ADMIN")
+                .requestMatchers("/api/admin/**", "/api/stats/admin", "/bd", "/api/bd", "/firebase", "/api/firebase").hasRole("ADMIN")
                 .anyRequest().authenticated()
             )
             .addFilterBefore(firebaseAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

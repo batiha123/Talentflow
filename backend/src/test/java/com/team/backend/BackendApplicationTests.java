@@ -323,6 +323,21 @@ class BackendApplicationTests {
             .andExpect(status().isForbidden());
         mockMvc.perform(get("/bd"))
             .andExpect(status().isForbidden());
+
+        // /api/stats/admin MUST BE LOCKED TO ADMIN -> 403 for Candidate/Company, 200 for Admin
+        mockMvc.perform(get("/api/stats/admin").header("Authorization", CANDIDAT_TOKEN))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/stats/admin").header("Authorization", ENTREPRISE_TOKEN))
+            .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/stats/admin").header("Authorization", ADMIN_TOKEN))
+            .andExpect(status().isOk());
+
+        // javascript: protocol URL injection MUST BE REJECTED -> 400 BAD REQUEST
+        mockMvc.perform(patch("/api/candidats/me/photo")
+                .header("Authorization", CANDIDAT_TOKEN)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("photoUrl", "javascript:alert(1)"))))
+            .andExpect(status().isBadRequest());
     }
 
     @Test

@@ -21,6 +21,14 @@ public interface OffreRepository extends JpaRepository<Offre, Long> {
 
     @Query("""
         SELECT COUNT(o) FROM Offre o
+        WHERE o.statut = com.team.backend.entity.StatutOffre.ACTIVE
+          AND o.entreprise.utilisateur.actif = true
+          AND (o.dateExpiration IS NULL OR o.dateExpiration >= CURRENT_DATE)
+    """)
+    long countAllActiveNonExpiredPublicOffers();
+
+    @Query("""
+        SELECT COUNT(o) FROM Offre o
         WHERE o.entreprise.id = :entrepriseId
           AND o.statut = com.team.backend.entity.StatutOffre.ACTIVE
           AND (o.dateExpiration IS NULL OR o.dateExpiration >= CURRENT_DATE)

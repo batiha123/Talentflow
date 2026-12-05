@@ -89,6 +89,11 @@ public class AdminController {
         }
         u.setActif(actif);
         u = utilisateurRepository.save(u);
+        if (u.getRole() == RoleUtilisateur.CANDIDAT && candidatRepository.findByUtilisateurId(u.getId()).isEmpty()) {
+            candidatRepository.save(new Candidat(u, "", "", ""));
+        } else if (u.getRole() == RoleUtilisateur.ENTREPRISE && entrepriseRepository.findByUtilisateurId(u.getId()).isEmpty()) {
+            entrepriseRepository.save(new Entreprise(u, u.getNom(), "", "", ""));
+        }
         Long cId = candidatRepository.findByUtilisateurId(u.getId()).map(Candidat::getId).orElse(null);
         Long eId = entrepriseRepository.findByUtilisateurId(u.getId()).map(Entreprise::getId).orElse(null);
         return mapper.toUtilisateurDTO(u, cId, eId);
@@ -139,6 +144,11 @@ public class AdminController {
         }
 
         u = utilisateurRepository.save(u);
+        if (u.getRole() == RoleUtilisateur.CANDIDAT && candidatRepository.findByUtilisateurId(u.getId()).isEmpty()) {
+            candidatRepository.save(new Candidat(u, "", "", ""));
+        } else if (u.getRole() == RoleUtilisateur.ENTREPRISE && entrepriseRepository.findByUtilisateurId(u.getId()).isEmpty()) {
+            entrepriseRepository.save(new Entreprise(u, u.getNom(), "", "", ""));
+        }
         Long cId = candidatRepository.findByUtilisateurId(u.getId()).map(Candidat::getId).orElse(null);
         Long eId = entrepriseRepository.findByUtilisateurId(u.getId()).map(Entreprise::getId).orElse(null);
         return mapper.toUtilisateurDTO(u, cId, eId);

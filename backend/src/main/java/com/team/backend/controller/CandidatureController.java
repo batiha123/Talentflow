@@ -17,6 +17,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.util.HtmlUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -283,11 +284,12 @@ public class CandidatureController {
         try {
             if (c.getOffre() == null || c.getOffre().getEntreprise() == null || c.getOffre().getEntreprise().getUtilisateur() == null) return;
             String toEmail = c.getOffre().getEntreprise().getUtilisateur().getEmail();
-            String candName = (c.getCandidat() != null && c.getCandidat().getUtilisateur() != null)
+            String candName = HtmlUtils.htmlEscape((c.getCandidat() != null && c.getCandidat().getUtilisateur() != null)
                 ? c.getCandidat().getUtilisateur().getNom()
-                : "Un candidat";
-            String jobTitle = c.getOffre().getTitre();
-            String subject = "TalentFlow — Candidature retirée (" + jobTitle + ")";
+                : "Un candidat");
+            String rawJobTitle = c.getOffre().getTitre();
+            String jobTitle = HtmlUtils.htmlEscape(rawJobTitle);
+            String subject = "TalentFlow — Candidature retirée (" + rawJobTitle + ")";
             String html = "<div style=\"font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
                 + "<h2 style=\"color:#475569;margin-top:0;\">Candidature retirée par le candidat</h2>"
                 + "<p>Le candidat <strong>" + candName + "</strong> a retiré sa candidature pour le poste <strong>" + jobTitle + "</strong>.</p>"
@@ -302,18 +304,19 @@ public class CandidatureController {
         try {
             if (c.getCandidat() == null || c.getCandidat().getUtilisateur() == null) return;
             String toEmail = c.getCandidat().getUtilisateur().getEmail();
-            String candName = c.getCandidat().getUtilisateur().getNom();
-            String jobTitle = c.getOffre() != null ? c.getOffre().getTitre() : "Poste";
-            String companyName = (c.getOffre() != null && c.getOffre().getEntreprise() != null)
+            String candName = HtmlUtils.htmlEscape(c.getCandidat().getUtilisateur().getNom());
+            String rawJobTitle = c.getOffre() != null ? c.getOffre().getTitre() : "Poste";
+            String jobTitle = HtmlUtils.htmlEscape(rawJobTitle);
+            String companyName = HtmlUtils.htmlEscape((c.getOffre() != null && c.getOffre().getEntreprise() != null)
                 ? c.getOffre().getEntreprise().getNomEntreprise()
-                : "Entreprise";
+                : "Entreprise");
 
             String subject = accepted
-                ? "TalentFlow — Félicitations ! Votre candidature a été acceptée (" + jobTitle + ")"
-                : "TalentFlow — Réponse à votre candidature (" + jobTitle + ")";
+                ? "TalentFlow — Félicitations ! Votre candidature a été acceptée (" + rawJobTitle + ")"
+                : "TalentFlow — Réponse à votre candidature (" + rawJobTitle + ")";
 
             String noteBlock = (c.getNoteRecruteur() != null && !c.getNoteRecruteur().isBlank())
-                ? "<p style=\"background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;\"><strong>Message du recruteur :</strong> " + c.getNoteRecruteur() + "</p>"
+                ? "<p style=\"background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;\"><strong>Message du recruteur :</strong> " + HtmlUtils.htmlEscape(c.getNoteRecruteur()) + "</p>"
                 : "";
 
             String html = "<div style=\"font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"

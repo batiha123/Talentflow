@@ -40,6 +40,24 @@ public class FileStorageController {
     );
     private static final Set<String> ALLOWED_FOLDERS = Set.of("cv", "logos", "photos");
     private static final long MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
+    private static final long MAX_PUBLIC_IMAGE_SIZE = 2 * 1024 * 1024; // 2 MB
+
+    private static boolean hasValidPdfMagicBytes(byte[] bytes) {
+        return bytes != null && bytes.length >= 5
+            && bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F' && bytes[4] == '-';
+    }
+
+    private static boolean hasValidImageMagicBytes(byte[] bytes) {
+        if (bytes == null || bytes.length < 12) return false;
+        // PNG: 89 50 4E 47 0D 0A 1A 0A
+        boolean isPng = (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G';
+        // JPEG: FF D8 FF
+        boolean isJpg = (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8 && (bytes[2] & 0xFF) == 0xFF;
+        // WEBP: RIFF....WEBP
+        boolean isWebp = bytes[0] == 'R' && bytes[1] == 'I' && bytes[2] == 'F' && bytes[3] == 'F'
+            && bytes[8] == 'W' && bytes[9] == 'E' && bytes[10] == 'B' && bytes[11] == 'P';
+        return isPng || isJpg || isWebp;
+    }
 
     private final Path uploadRoot;
     private final CandidatRepository candidatRepository;
@@ -85,14 +103,15 @@ public class FileStorageController {
             ? "photos"
             : (type.equalsIgnoreCase("logo") ? "logos" : "cv");
 
+        byte[] bytes = file.getBytes();
         if (folder.equals("cv")) {
-            if (!ALLOWED_CV_TYPES.contains(contentType) && !originalFilename.toLowerCase().endsWith(".pdf")) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Seuls les fichiers PDF sont acceptés pour les CV.");
+            if ((!ALLOWED_CV_TYPES.contains(contentType) && !originalFilename.toLowerCase().endsWith(".pdf")) || !hasValidPdfMagicBytes(bytes)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Seuls les fichiers PDF valides sont acceptés pour les CV.");
             }
             contentType = "application/pdf";
         } else {
-            if (!ALLOWED_IMAGE_TYPES.contains(contentType)) {
-                throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'image non supporté (PNG, JPG, WEBP ou SVG uniquement).");
+            if (!ALLOWED_IMAGE_TYPES.contains(contentType) || !hasValidImageMagicBytes(bytes)) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'image non supporté ou corrompu (PNG, JPG ou WEBP uniquement).");
             }
         }
 
@@ -107,7 +126,7 @@ public class FileStorageController {
             safeFileName,
             originalFilename,
             contentType,
-            file.getBytes()
+            bytes
         ));
 
         String fileUrl = "/api/files/" + folder + "/" + safeFileName;
@@ -148,16 +167,17 @@ public class FileStorageController {
         if (file.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Le fichier téléchargé est vide.");
         }
-        if (file.getSize() > MAX_FILE_SIZE) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "La taille du fichier dépasse la limite autorisée de 5 Mo.");
+        if (file.getSize() > MAX_PUBLIC_IMAGE_SIZE) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "La taille de l'image dépasse la limite autorisée de 2 Mo.");
         }
 
         String contentType = file.getContentType() != null ? file.getContentType().toLowerCase() : "";
         String originalFilename = file.getOriginalFilename() != null ? file.getOriginalFilename() : "image";
         String folder = (type.equalsIgnoreCase("photo") || type.equalsIgnoreCase("avatar")) ? "photos" : "logos";
+        byte[] bytes = file.getBytes();
 
-        if (!ALLOWED_IMAGE_TYPES.contains(contentType)) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'image non supporté (PNG, JPG, WEBP ou SVG uniquement).");
+        if (!ALLOWED_IMAGE_TYPES.contains(contentType) || !hasValidImageMagicBytes(bytes)) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Format d'image non supporté ou corrompu (PNG, JPG ou WEBP uniquement).");
         }
 
         String ext = originalFilename.contains(".")
@@ -170,7 +190,7 @@ public class FileStorageController {
             safeFileName,
             originalFilename,
             contentType,
-            file.getBytes()
+            bytes
         ));
 
         String fileUrl = "/api/files/" + folder + "/" + safeFileName;

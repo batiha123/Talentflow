@@ -55,10 +55,10 @@ public class StatsController {
     @Transactional(readOnly = true)
     public Map<String, Object> getPublicStats() {
         Map<String, Object> stats = new HashMap<>();
-        stats.put("activeOffers", offreRepository.countByStatut(StatutOffre.ACTIVE));
+        stats.put("activeOffers", offreRepository.countAllActiveNonExpiredPublicOffers());
         stats.put("totalCompanies", entrepriseRepository.count());
         stats.put("totalCandidates", candidatRepository.count());
-        stats.put("totalApplications", candidatureRepository.count());
+        stats.put("totalApplications", candidatureRepository.countByStatutNot(StatutCandidature.RETIREE));
         return stats;
     }
 
@@ -70,7 +70,7 @@ public class StatsController {
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Profil candidat introuvable."));
 
         Map<String, Object> stats = new HashMap<>();
-        long totalApps = candidatureRepository.countByCandidatId(c.getId());
+        long totalApps = candidatureRepository.countByCandidatIdAndStatutNot(c.getId(), StatutCandidature.RETIREE);
         long pending = candidatureRepository.countByCandidatIdAndStatut(c.getId(), StatutCandidature.EN_ATTENTE)
             + candidatureRepository.countByCandidatIdAndStatut(c.getId(), StatutCandidature.EN_COURS_EXAMEN);
         long accepted = candidatureRepository.countByCandidatIdAndStatut(c.getId(), StatutCandidature.ACCEPTEE);

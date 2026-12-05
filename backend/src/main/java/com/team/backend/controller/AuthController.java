@@ -84,6 +84,9 @@ public class AuthController {
 
         Utilisateur u = utilisateurRepository.findByEmail(normalizedEmail)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Compte introuvable."));
+        if (!u.isActif()) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Votre compte a été désactivé par un administrateur.");
+        }
         u.setPasswordHash(passwordEncoder.encode(req.newPassword()));
         utilisateurRepository.save(u);
 

@@ -77,8 +77,11 @@ public class CandidatController {
         c.setFormation(req.formation());
         c.setExperience(req.experience());
         if (req.cvUrl() != null && !req.cvUrl().isBlank()) {
+            rejectUnsafeUrl(req.cvUrl(), "URL du CV");
             c.setCvUrl(req.cvUrl());
         }
+        rejectUnsafeUrl(req.linkedinUrl(), "URL LinkedIn");
+        rejectUnsafeUrl(req.portfolioUrl(), "URL Portfolio");
         c.setLinkedinUrl(req.linkedinUrl());
         c.setPortfolioUrl(req.portfolioUrl());
 
@@ -96,6 +99,7 @@ public class CandidatController {
         if (cvUrl == null || cvUrl.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "L'URL du CV est obligatoire.");
         }
+        rejectUnsafeUrl(cvUrl, "URL du CV");
         c.setCvUrl(cvUrl);
         c = candidatRepository.save(c);
         return mapper.toCandidatDTO(c);
@@ -108,9 +112,18 @@ public class CandidatController {
         Candidat c = candidatRepository.findByUtilisateurId(u.getId())
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Profil candidat introuvable."));
         String photoUrl = body.get("photoUrl");
+        rejectUnsafeUrl(photoUrl, "URL de la photo");
         c.setPhotoUrl(photoUrl);
         c = candidatRepository.save(c);
         return mapper.toCandidatDTO(c);
+    }
+
+    private static void rejectUnsafeUrl(String url, String fieldName) {
+        if (url == null || url.isBlank()) return;
+        String lower = url.trim().toLowerCase();
+        if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("vbscript:")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, fieldName + " invalide (protocole dangereux).");
+        }
     }
 
     @GetMapping("/{id}")

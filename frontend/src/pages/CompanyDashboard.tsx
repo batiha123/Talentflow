@@ -30,6 +30,14 @@ import {
   isHttpUrl,
 } from '../services/calendarService';
 
+const escapeHtml = (str: string) =>
+  String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
 export const CompanyDashboard: React.FC = () => {
   const { user, entreprise, loading, refreshProfile } = useAuth();
   const { lang } = useLanguage();
@@ -444,7 +452,7 @@ export const CompanyDashboard: React.FC = () => {
           icon: 'warning',
           title: 'Offre d’emploi en doublon !',
           html: `
-            <p>Une offre intitulée <strong>« ${offerForm.titre.trim()} »</strong> existe déjà pour votre entreprise (Statut : ${duplicateOffer.statut}).</p>
+            <p>Une offre intitulée <strong>« ${escapeHtml(offerForm.titre.trim())} »</strong> existe déjà pour votre entreprise (Statut : ${escapeHtml(duplicateOffer.statut)}).</p>
             <p style="color: #64748b; font-size: 13px; margin-top: 8px;">
               Il est interdit de publier deux fois la même offre. Modifiez l’offre existante ou choisissez un intitulé distinct.
             </p>
@@ -606,13 +614,13 @@ export const CompanyDashboard: React.FC = () => {
         title: 'Entretien planifié & Invitation envoyée !',
         html: `
           <div style="text-align: left; font-size: 14px; line-height: 1.6;">
-            <p>L’entretien a été planifié avec <strong>${targetName}</strong> pour le poste de <strong>${targetOffer}</strong>.</p>
+            <p>L’entretien a été planifié avec <strong>${escapeHtml(targetName)}</strong> pour le poste de <strong>${escapeHtml(targetOffer)}</strong>.</p>
             <div style="background: #f1f5f9; padding: 14px; border-radius: 10px; margin: 12px 0; border: 1px solid #e2e8f0;">
-              <div>📅 <strong>Date :</strong> ${new Date(formattedDate).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' })}</div>
-              <div style="margin-top: 6px;">📍 <strong>${interviewForm.typeEntretien} :</strong> ${
+              <div>📅 <strong>Date :</strong> ${escapeHtml(new Date(formattedDate).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' }))}</div>
+              <div style="margin-top: 6px;">📍 <strong>${escapeHtml(interviewForm.typeEntretien)} :</strong> ${
                 isHttpUrl(cleanLocation)
-                  ? `<a href="${cleanLocation}" target="_blank" style="color:#1967d2; font-weight: 600; word-break: break-all;">${cleanLocation}</a>`
-                  : cleanLocation
+                  ? `<a href="${escapeHtml(cleanLocation)}" target="_blank" rel="noopener noreferrer" style="color:#1967d2; font-weight: 600; word-break: break-all;">${escapeHtml(cleanLocation)}</a>`
+                  : escapeHtml(cleanLocation)
               }</div>
             </div>
             <p style="color: #059669; font-weight: 600; margin: 0;">
@@ -656,14 +664,14 @@ export const CompanyDashboard: React.FC = () => {
       title: 'Modifier / Reprogrammer l’entretien',
       html: `
         <div style="text-align:left;display:flex;flex-direction:column;gap:12px;">
-          <p style="margin:0;font-size:13px;color:#64748b;">Candidat : <strong>${ent.candidatNom}</strong></p>
+          <p style="margin:0;font-size:13px;color:#64748b;">Candidat : <strong>${escapeHtml(ent.candidatNom)}</strong></p>
           <div>
             <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;color:#334155;">Date & heure de l'entretien *</label>
-            <input id="swal-ent-date" type="datetime-local" class="swal2-input" style="margin:0;width:100%;" value="${currentDateVal}" min="${minDateVal}" />
+            <input id="swal-ent-date" type="datetime-local" class="swal2-input" style="margin:0;width:100%;" value="${escapeHtml(currentDateVal)}" min="${escapeHtml(minDateVal)}" />
           </div>
           <div>
-            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;color:#334155;">${linkLabel} *</label>
-            <input id="swal-ent-link" type="${mode === 'video' ? 'url' : 'text'}" class="swal2-input" style="margin:0;width:100%;" value="${(ent.lienOuLieu || '').replace(/"/g, '&quot;')}" placeholder="${linkPlaceholder}" />
+            <label style="display:block;font-size:12px;font-weight:700;margin-bottom:4px;color:#334155;">${escapeHtml(linkLabel)} *</label>
+            <input id="swal-ent-link" type="${mode === 'video' ? 'url' : 'text'}" class="swal2-input" style="margin:0;width:100%;" value="${escapeHtml(ent.lienOuLieu || '')}" placeholder="${escapeHtml(linkPlaceholder)}" />
           </div>
         </div>
       `,

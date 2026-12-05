@@ -94,9 +94,11 @@ public class EntrepriseController {
         e.setSecteur(req.secteur());
         e.setDescription(req.description());
         e.setAdresse(req.adresse());
+        rejectUnsafeUrl(req.siteWeb(), "Site web");
         e.setSiteWeb(req.siteWeb());
         e.setTailleEntreprise(req.tailleEntreprise());
         if (req.logoUrl() != null && !req.logoUrl().isBlank()) {
+            rejectUnsafeUrl(req.logoUrl(), "URL du logo");
             e.setLogoUrl(req.logoUrl());
         }
 
@@ -115,9 +117,18 @@ public class EntrepriseController {
         if (logoUrl == null || logoUrl.isBlank()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "L'URL du logo est obligatoire.");
         }
+        rejectUnsafeUrl(logoUrl, "URL du logo");
         e.setLogoUrl(logoUrl);
         e = entrepriseRepository.save(e);
-        long activeCount = offreRepository.countByEntrepriseIdAndStatut(e.getId(), StatutOffre.ACTIVE);
+        long activeCount = offreRepository.countActiveNonExpiredByEntrepriseId(e.getId());
         return mapper.toEntrepriseDTO(e, activeCount);
+    }
+
+    private static void rejectUnsafeUrl(String url, String fieldName) {
+        if (url == null || url.isBlank()) return;
+        String lower = url.trim().toLowerCase();
+        if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("vbscript:")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, fieldName + " invalide (protocole dangereux).");
+        }
     }
 }

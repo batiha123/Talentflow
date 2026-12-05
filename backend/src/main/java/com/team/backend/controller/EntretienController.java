@@ -16,6 +16,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.util.HtmlUtils;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -155,6 +156,10 @@ public class EntretienController {
             candidatureRepository.save(candApp);
         }
 
+        if (req.lienOuLieu() != null) {
+            validateSafeLienOuLieu(req.lienOuLieu());
+        }
+
         Entretien entretien = new Entretien();
         entretien.setCandidature(candApp);
         entretien.setDateEntretien(req.dateEntretien());
@@ -203,6 +208,7 @@ public class EntretienController {
             entretien.setTypeEntretien(req.typeEntretien().trim());
         }
         if (req.lienOuLieu() != null) {
+            validateSafeLienOuLieu(req.lienOuLieu());
             entretien.setLienOuLieu(req.lienOuLieu().trim());
         }
         if (req.statut() != null) {
@@ -221,32 +227,41 @@ public class EntretienController {
         return mapper.toEntretienDTO(entretien);
     }
 
+    private static void validateSafeLienOuLieu(String raw) {
+        if (raw == null) return;
+        String lower = raw.trim().toLowerCase(Locale.ROOT);
+        if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("vbscript:")) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Lien de réunion non autorisé (protocole dangereux).");
+        }
+    }
+
     private void notifyCandidateInterviewEmail(Entretien ent, boolean cancelled) {
         try {
             Candidature app = ent.getCandidature();
             if (app == null || app.getCandidat() == null || app.getCandidat().getUtilisateur() == null) return;
             String toEmail = app.getCandidat().getUtilisateur().getEmail();
-            String candName = app.getCandidat().getUtilisateur().getNom();
-            String jobTitle = app.getOffre() != null ? app.getOffre().getTitre() : "Poste";
-            String companyName = (app.getOffre() != null && app.getOffre().getEntreprise() != null)
+            String candName = HtmlUtils.htmlEscape(app.getCandidat().getUtilisateur().getNom());
+            String jobTitle = HtmlUtils.htmlEscape(app.getOffre() != null ? app.getOffre().getTitre() : "Poste");
+            String companyName = HtmlUtils.htmlEscape((app.getOffre() != null && app.getOffre().getEntreprise() != null)
                 ? app.getOffre().getEntreprise().getNomEntreprise()
-                : "Entreprise";
+                : "Entreprise");
             String dateStr = ent.getDateEntretien()
                 .format(DateTimeFormatter.ofPattern("EEEE dd MMMM yyyy 'à' HH:mm", Locale.FRENCH));
 
             String subject = cancelled
-                ? "TalentFlow — Entretien annulé (" + jobTitle + ")"
-                : "TalentFlow — Invitation à un entretien (" + jobTitle + ")";
+                ? "TalentFlow — Entretien annulé (" + (app.getOffre() != null ? app.getOffre().getTitre() : "Poste") + ")"
+                : "TalentFlow — Invitation à un entretien (" + (app.getOffre() != null ? app.getOffre().getTitre() : "Poste") + ")";
 
             String linkBlock = "";
             if (!cancelled && ent.getLienOuLieu() != null && !ent.getLienOuLieu().isBlank()) {
                 String val = ent.getLienOuLieu().trim();
+                String safeVal = HtmlUtils.htmlEscape(val);
                 linkBlock = val.startsWith("http://") || val.startsWith("https://")
-                    ? "<p style=\"margin:14px 0;\"><a href=\"" + val + "\" style=\"background:#1967d2;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;\">Rejoindre la visioconférence</a><br/><span style=\"font-size:12px;color:#64748b;\">" + val + "</span></p>"
-                    : "<p style=\"margin:10px 0;\"><strong>Lieu / Contact :</strong> " + val + "</p>";
+                    ? "<p style=\"margin:14px 0;\"><a href=\"" + safeVal + "\" style=\"background:#1967d2;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700;display:inline-block;\">Rejoindre la visioconférence</a><br/><span style=\"font-size:12px;color:#64748b;\">" + safeVal + "</span></p>"
+                    : "<p style=\"margin:10px 0;\"><strong>Lieu / Contact :</strong> " + safeVal + "</p>";
             }
             String noteBlock = (ent.getCommentaire() != null && !ent.getCommentaire().isBlank())
-                ? "<p style=\"background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;\"><strong>Instructions :</strong> " + ent.getCommentaire() + "</p>"
+                ? "<p style=\"background:#f8fafc;padding:12px;border-radius:8px;border:1px solid #e2e8f0;font-size:13px;\"><strong>Instructions :</strong> " + HtmlUtils.htmlEscape(ent.getCommentaire()) + "</p>"
                 : "";
 
             String html = "<div style=\"font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"

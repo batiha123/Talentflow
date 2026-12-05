@@ -199,10 +199,16 @@ public class TestEtEvaluationService {
                 .findFirst()
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN, "Vous devez avoir postulé à une offre associée à ce test."));
             boolean alreadyPassed = passageRepository.existsByTestIdAndCandidatureId(t.getId(), matchedApp.getId());
-            if (!alreadyPassed &&
-                matchedApp.getStatut() != StatutCandidature.EN_ATTENTE &&
-                matchedApp.getStatut() != StatutCandidature.EN_COURS_EXAMEN) {
-                throw new ApiException(HttpStatus.FORBIDDEN, "Ce test technique n'est plus accessible à ce stade de votre candidature.");
+            if (!alreadyPassed) {
+                Offre appOffre = matchedApp.getOffre();
+                if (appOffre.getStatut() != StatutOffre.ACTIVE ||
+                    (appOffre.getDateExpiration() != null && appOffre.getDateExpiration().isBefore(java.time.LocalDate.now()))) {
+                    throw new ApiException(HttpStatus.FORBIDDEN, "L'offre d'emploi associée à ce test n'est plus active.");
+                }
+                if (matchedApp.getStatut() != StatutCandidature.EN_ATTENTE &&
+                    matchedApp.getStatut() != StatutCandidature.EN_COURS_EXAMEN) {
+                    throw new ApiException(HttpStatus.FORBIDDEN, "Ce test technique n'est plus accessible à ce stade de votre candidature.");
+                }
             }
         }
         return toDTO(t, includeAnswers);
