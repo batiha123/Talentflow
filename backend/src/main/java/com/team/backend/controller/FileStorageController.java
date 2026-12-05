@@ -36,7 +36,7 @@ public class FileStorageController {
 
     private static final Set<String> ALLOWED_CV_TYPES = Set.of("application/pdf");
     private static final Set<String> ALLOWED_IMAGE_TYPES = Set.of(
-        "image/png", "image/jpeg", "image/webp", "image/svg+xml"
+        "image/png", "image/jpeg", "image/webp"
     );
     private static final Set<String> ALLOWED_FOLDERS = Set.of("cv", "logos", "photos");
     private static final long MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
@@ -202,6 +202,7 @@ public class FileStorageController {
             return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(f.getContentType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + safeDisplayName + "\"")
+                .header("X-Content-Type-Options", "nosniff")
                 .header("Cache-Control", "public, max-age=3600")
                 .body(new ByteArrayResource(f.getData()));
         }

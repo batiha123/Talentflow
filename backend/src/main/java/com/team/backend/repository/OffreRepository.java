@@ -20,10 +20,18 @@ public interface OffreRepository extends JpaRepository<Offre, Long> {
     long countByStatut(StatutOffre statut);
 
     @Query("""
+        SELECT COUNT(o) FROM Offre o
+        WHERE o.entreprise.id = :entrepriseId
+          AND o.statut = com.team.backend.entity.StatutOffre.ACTIVE
+          AND (o.dateExpiration IS NULL OR o.dateExpiration >= CURRENT_DATE)
+    """)
+    long countActiveNonExpiredByEntrepriseId(@Param("entrepriseId") Long entrepriseId);
+
+    @Query("""
         SELECT o FROM Offre o
         WHERE (:statut IS NULL OR o.statut = :statut)
           AND (:statut IS NULL OR :statut <> com.team.backend.entity.StatutOffre.ACTIVE
-            OR o.dateExpiration IS NULL OR o.dateExpiration >= CURRENT_DATE)
+            OR (o.entreprise.utilisateur.actif = true AND (o.dateExpiration IS NULL OR o.dateExpiration >= CURRENT_DATE)))
           AND (:keyword IS NULL OR :keyword = ''
             OR LOWER(o.titre) LIKE LOWER(CONCAT('%', :keyword, '%'))
             OR LOWER(o.description) LIKE LOWER(CONCAT('%', :keyword, '%'))

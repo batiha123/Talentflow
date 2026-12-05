@@ -65,9 +65,17 @@ export const CandidateDashboard: React.FC = () => {
   const [appStatusFilter, setAppStatusFilter] = useState<string>('ALL');
   const [uploadingCv, setUploadingCv] = useState(false);
   const [showInlinePdfPreview, setShowInlinePdfPreview] = useState(true);
-  const [selectedAvatar, setSelectedAvatar] = useState<string>(() => {
-    return localStorage.getItem('jf_candidate_avatar') || '';
-  });
+  const [selectedAvatar, setSelectedAvatar] = useState<string>('');
+
+  useEffect(() => {
+    if (candidat?.photoUrl) {
+      setSelectedAvatar(candidat.photoUrl);
+    } else if (user?.id) {
+      setSelectedAvatar(localStorage.getItem(`jf_user_avatar_${user.id}`) || '');
+    } else {
+      setSelectedAvatar('');
+    }
+  }, [candidat?.photoUrl, user?.id]);
 
   // Tests Techniques & Évaluations IA
   const [passagesTests, setPassagesTests] = useState<PassageTest[]>([]);
@@ -401,7 +409,7 @@ export const CandidateDashboard: React.FC = () => {
       id: 'interviews',
       label: lang === 'ar' ? 'مواعيد المقابلات' : 'Mes Entretiens',
       laIcon: 'la la-calendar',
-      badge: entretiens.length,
+      badge: entretiens.filter((e) => e.statut === 'PLANIFIE').length,
     },
     {
       id: 'favorites',
@@ -549,8 +557,8 @@ export const CandidateDashboard: React.FC = () => {
         <>
           <div className="row">
             <KpiCard
-              label={lang === 'ar' ? 'الترشيحات المرسلة' : 'Candidatures envoyées'}
-              value={candidatures.length}
+              label={lang === 'ar' ? 'الترشيحات النشطة' : 'Candidatures actives'}
+              value={candidatures.filter((c) => c.statut !== 'RETIREE').length}
               laIcon="la la-briefcase"
               accent="indigo"
             />

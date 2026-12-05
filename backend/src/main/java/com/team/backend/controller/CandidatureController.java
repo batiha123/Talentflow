@@ -127,6 +127,10 @@ public class CandidatureController {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Cette offre n'est plus ouverte aux candidatures.");
         }
 
+        if (offre.getEntreprise() != null && offre.getEntreprise().getUtilisateur() != null && !offre.getEntreprise().getUtilisateur().isActif()) {
+            throw new ApiException(HttpStatus.BAD_REQUEST, "Cette offre n'est plus disponible car le compte entreprise est désactivé.");
+        }
+
         if (offre.getDateExpiration() != null && offre.getDateExpiration().isBefore(LocalDate.now())) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "Cette offre d'emploi a expiré et n'accepte plus de candidatures.");
         }
@@ -221,9 +225,15 @@ public class CandidatureController {
 
         validateStatusTransition(c.getStatut(), req.statut(), u.getRole());
 
-        // Strict pipeline: cannot advance to ENTRETIEN or ACCEPTEE if offer requires a published QCM test not yet taken
+        // Strict pipeline: cannot advance to ENTRETIEN or ACCEPTEE if offer is not active or requires an untaken QCM test
         if (req.statut() == StatutCandidature.ENTRETIEN || req.statut() == StatutCandidature.ACCEPTEE) {
             Offre offre = c.getOffre();
+            if (offre.getStatut() != StatutOffre.ACTIVE) {
+                throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Action impossible : l'offre d'emploi associée n'est plus active (statut : " + offre.getStatut().name() + ")."
+                );
+            }
             boolean hasRequiredTest = (offre.getTestTechnique() != null && offre.getTestTechnique().isPublie())
                 || !testTechniqueRepository.findByOffreIdAndPublieTrueOrderByDateCreationDesc(offre.getId()).isEmpty();
             if (hasRequiredTest && passageTestRepository.findByCandidatureIdOrderByDatePassageDesc(c.getId()).isEmpty()) {
@@ -259,12 +269,33 @@ public class CandidatureController {
             }
         }
 
-        // Send real decision email to candidate on ACCEPTEE or REFUSEE
+        // Send real decision email to candidate on ACCEPTEE or REFUSEE, or notify recruiter on RETIREE
         if (req.statut() == StatutCandidature.ACCEPTEE || req.statut() == StatutCandidature.REFUSEE) {
             notifyCandidateDecisionEmail(c, req.statut() == StatutCandidature.ACCEPTEE);
+        } else if (req.statut() == StatutCandidature.RETIREE) {
+            notifyRecruiterWithdrawalEmail(c);
         }
 
         return mapper.toCandidatureDTO(c);
+    }
+
+    private void notifyRecruiterWithdrawalEmail(Candidature c) {
+        try {
+            if (c.getOffre() == null || c.getOffre().getEntreprise() == null || c.getOffre().getEntreprise().getUtilisateur() == null) return;
+            String toEmail = c.getOffre().getEntreprise().getUtilisateur().getEmail();
+            String candName = (c.getCandidat() != null && c.getCandidat().getUtilisateur() != null)
+                ? c.getCandidat().getUtilisateur().getNom()
+                : "Un candidat";
+            String jobTitle = c.getOffre().getTitre();
+            String subject = "TalentFlow — Candidature retirée (" + jobTitle + ")";
+            String html = "<div style=\"font-family:Arial,sans-serif;max-width:540px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;\">"
+                + "<h2 style=\"color:#475569;margin-top:0;\">Candidature retirée par le candidat</h2>"
+                + "<p>Le candidat <strong>" + candName + "</strong> a retiré sa candidature pour le poste <strong>" + jobTitle + "</strong>.</p>"
+                + "<p style=\"color:#64748b;font-size:13px;\">Tout entretien éventuellement planifié pour cette candidature a été automatiquement annulé.</p>"
+                + "</div>";
+            String plain = candName + " a retiré sa candidature pour le poste " + jobTitle + ".";
+            emailService.sendNotificationEmailBestEffort(toEmail, subject, html, plain);
+        } catch (Exception ignored) {}
     }
 
     private void notifyCandidateDecisionEmail(Candidature c, boolean accepted) {

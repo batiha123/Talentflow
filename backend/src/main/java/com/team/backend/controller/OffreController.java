@@ -16,6 +16,7 @@ import com.team.backend.repository.CandidatureRepository;
 import com.team.backend.repository.EntrepriseRepository;
 import com.team.backend.repository.FavoriRepository;
 import com.team.backend.repository.OffreRepository;
+import com.team.backend.repository.PassageTestRepository;
 import com.team.backend.repository.TestTechniqueRepository;
 import com.team.backend.security.SecurityUtils;
 import jakarta.validation.Valid;
@@ -46,6 +47,7 @@ public class OffreController {
     private final CandidatRepository candidatRepository;
     private final CandidatureRepository candidatureRepository;
     private final FavoriRepository favoriRepository;
+    private final PassageTestRepository passageTestRepository;
     private final TestTechniqueRepository testTechniqueRepository;
     private final SecurityUtils securityUtils;
     private final DtoMapper mapper;
@@ -56,6 +58,7 @@ public class OffreController {
         CandidatRepository candidatRepository,
         CandidatureRepository candidatureRepository,
         FavoriRepository favoriRepository,
+        PassageTestRepository passageTestRepository,
         TestTechniqueRepository testTechniqueRepository,
         SecurityUtils securityUtils,
         DtoMapper mapper
@@ -65,6 +68,7 @@ public class OffreController {
         this.candidatRepository = candidatRepository;
         this.candidatureRepository = candidatureRepository;
         this.favoriRepository = favoriRepository;
+        this.passageTestRepository = passageTestRepository;
         this.testTechniqueRepository = testTechniqueRepository;
         this.securityUtils = securityUtils;
         this.mapper = mapper;
@@ -317,6 +321,20 @@ public class OffreController {
         o.setDateExpiration(req.dateExpiration());
         if (req.statut() != null) {
             o.setStatut(req.statut());
+        }
+
+        Long currentTestId = o.getTestTechnique() != null ? o.getTestTechnique().getId() : null;
+        Long requestedTestId = req.testTechniqueId();
+        boolean testChanged = !java.util.Objects.equals(currentTestId, requestedTestId);
+        if (testChanged && o.getId() != null && currentTestId != null) {
+            boolean anyPassedForThisOffer = candidatureRepository.findByOffreIdOrderByDateCandidatureDesc(o.getId()).stream()
+                .anyMatch(app -> passageTestRepository.existsByTestIdAndCandidatureId(currentTestId, app.getId()));
+            if (anyPassedForThisOffer) {
+                throw new ApiException(
+                    HttpStatus.CONFLICT,
+                    "Impossible de modifier ou retirer le test technique de cette offre car des candidats l'ont déjà passé."
+                );
+            }
         }
 
         if (req.testTechniqueId() != null) {

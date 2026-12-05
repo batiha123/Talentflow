@@ -131,6 +131,10 @@ public class TestEtEvaluationService {
         if (offre == null) return Collections.emptyList();
 
         if (isCandidat) {
+            if (offre.getStatut() != StatutOffre.ACTIVE ||
+                (offre.getDateExpiration() != null && offre.getDateExpiration().isBefore(java.time.LocalDate.now()))) {
+                return Collections.emptyList();
+            }
             Candidat cand = candidatRepository.findByUtilisateurId(u.getId()).orElse(null);
             if (cand == null) return Collections.emptyList();
             Optional<Candidature> appOpt = candidatureRepository.findByCandidatIdAndOffreId(cand.getId(), offreId);
@@ -466,6 +470,14 @@ public class TestEtEvaluationService {
             throw new ApiException(HttpStatus.FORBIDDEN, "Cette candidature ne vous appartient pas.");
         }
 
+        if (candApp.getOffre().getStatut() != StatutOffre.ACTIVE ||
+            (candApp.getOffre().getDateExpiration() != null && candApp.getOffre().getDateExpiration().isBefore(java.time.LocalDate.now()))) {
+            throw new ApiException(
+                HttpStatus.BAD_REQUEST,
+                "Impossible de passer ce test technique : l'offre d'emploi associée n'est plus active."
+            );
+        }
+
         if (candApp.getStatut() != StatutCandidature.EN_ATTENTE &&
             candApp.getStatut() != StatutCandidature.EN_COURS_EXAMEN) {
             throw new ApiException(
@@ -626,6 +638,12 @@ public class TestEtEvaluationService {
 
         if (nouveauStatut == StatutCandidature.ENTRETIEN || nouveauStatut == StatutCandidature.ACCEPTEE) {
             Offre offre = c.getOffre();
+            if (offre.getStatut() != StatutOffre.ACTIVE) {
+                throw new ApiException(
+                    HttpStatus.BAD_REQUEST,
+                    "Action impossible : l'offre d'emploi associée n'est pas active (statut : " + offre.getStatut().name() + ")."
+                );
+            }
             boolean hasRequiredTest = (offre.getTestTechnique() != null && offre.getTestTechnique().isPublie())
                 || !testRepository.findByOffreIdAndPublieTrueOrderByDateCreationDesc(offre.getId()).isEmpty();
             if (hasRequiredTest && passageRepository.findByCandidatureIdOrderByDatePassageDesc(c.getId()).isEmpty()) {

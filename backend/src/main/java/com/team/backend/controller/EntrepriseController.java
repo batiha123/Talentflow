@@ -47,7 +47,8 @@ public class EntrepriseController {
     @Transactional(readOnly = true)
     public List<EntrepriseDTO> getAllEntreprises() {
         return entrepriseRepository.findAll().stream()
-            .map(e -> mapper.toEntrepriseDTO(e, offreRepository.countByEntrepriseIdAndStatut(e.getId(), StatutOffre.ACTIVE)))
+            .filter(e -> e.getUtilisateur() == null || e.getUtilisateur().isActif())
+            .map(e -> mapper.toEntrepriseDTO(e, offreRepository.countActiveNonExpiredByEntrepriseId(e.getId())))
             .toList();
     }
 
@@ -56,7 +57,7 @@ public class EntrepriseController {
     public EntrepriseDTO getEntrepriseById(@PathVariable Long id) {
         Entreprise e = entrepriseRepository.findById(id)
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Entreprise introuvable."));
-        long activeCount = offreRepository.countByEntrepriseIdAndStatut(e.getId(), StatutOffre.ACTIVE);
+        long activeCount = offreRepository.countActiveNonExpiredByEntrepriseId(e.getId());
         return mapper.toEntrepriseDTO(e, activeCount);
     }
 
@@ -66,7 +67,7 @@ public class EntrepriseController {
         Utilisateur u = securityUtils.getCurrentUtilisateur();
         Entreprise e = entrepriseRepository.findByUtilisateurId(u.getId())
             .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Profil entreprise introuvable."));
-        long activeCount = offreRepository.countByEntrepriseIdAndStatut(e.getId(), StatutOffre.ACTIVE);
+        long activeCount = offreRepository.countActiveNonExpiredByEntrepriseId(e.getId());
         return mapper.toEntrepriseDTO(e, activeCount);
     }
 
